@@ -2,18 +2,18 @@
 // Für jeden Abschnitt aus data/routes.json wird der schnellste Weg im realen Gleisnetz gesucht.
 // Ergebnis je Abschnitt: reale Länge, Geschwindigkeitsprofil, vereinfachte Linienführung.
 //
-// Aufruf: node tools/build-geometry.mjs <Verzeichnis mit strecken_polyline.shp/.dbf/.shx>
+// Quelle: data/raw/geo-streckennetz-2019.zip (unveränderte Shapefile-Dateien des Datensatzes).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { haversineKm } from '../js/network.js';
 
 const require = createRequire(import.meta.url);
 const shapefile = require('shapefile');
+const { unzipSync } = require('fflate');
 const root = new URL('..', import.meta.url).pathname;
 const read = (f) => JSON.parse(readFileSync(`${root}data/${f}`, 'utf8'));
 
-const dir = process.argv[2];
-if (!dir) throw new Error('Pfad zum Geo-Streckennetz fehlt');
+const raw = unzipSync(readFileSync(`${root}data/raw/geo-streckennetz-2019.zip`));
 
 // S-Bahn-, Hafen- und Seilzugstrecken bleiben außen vor. Reine Güterstrecken werden nur
 // mit Aufschlag auf die Fahrzeit benutzt: Einige Verbindungskurven im Personenverkehr sind in
@@ -49,7 +49,7 @@ function node(lon, lat) {
 }
 
 const lines = []; // [{ ids, v }]
-const source = await shapefile.open(`${dir}/strecken_polyline.shp`, undefined, { encoding: 'utf-8' });
+const source = await shapefile.open(raw['strecken_polyline.shp'], raw['strecken_polyline.dbf'], { encoding: 'utf-8' });
 for (;;) {
   const { done, value } = await source.read();
   if (done) break;

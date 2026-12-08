@@ -94,6 +94,7 @@ Ohne Umläufe lag der Anteil der Folgeverspätung bei etwa 4–8 % (Seed 1). Der
 | --- | --- | --- |
 | `data/stations.json` | DB-Stationsdaten über npm-Paket `db-stations` 5.0.2 | Daten: CC BY 4.0, Deutsche Bahn |
 | `data/germany.json` | Natural Earth 1:50m über npm-Paket `world-atlas` 2.0.2 | Public Domain |
+| `data/raw/geo-streckennetz-2019.zip` | „Geo-Streckennetz“, DB Netz AG, Stand 10/2019, unverändert ([FID move, DOI 10.57806/4i2fe29f](https://doi.org/10.57806/4i2fe29f)) | CC BY 4.0, DB Netz AG |
 | `data/geometry.json` | abgeleitet aus „Geo-Streckennetz“, DB Netz AG, Stand 10/2019 ([FID move, DOI 10.57806/4i2fe29f](https://doi.org/10.57806/4i2fe29f)) | CC BY 4.0, DB Netz AG |
 | `data/routes.json` (welche Bahnhöfe verbunden sind), `data/timetable.json` | selbst definiert | – |
 | `assets/vendor/leaflet/` | Leaflet 1.9.4 | BSD-2-Clause |
@@ -103,13 +104,10 @@ Ohne Umläufe lag der Anteil der Folgeverspätung bei etwa 4–8 % (Seed 1). Der
 `data/geometry.json` neu erzeugen (nötig nach Änderungen an `routes.json` oder `stations.json`, danach `npm run build:timetable`):
 
 ```sh
-mkdir -p /tmp/geo && cd /tmp/geo
-B=https://data.fid-move.de/dataset/533ed982-e738-4752-a6f2-1fc38d4d3bfc/resource
-curl -o strecken_polyline.shp $B/545cc0ab-e97d-4b1f-a2e8-b5dd86188f25/download/strecken_polyline.shp
-curl -o strecken_polyline.shx $B/5c9ad422-fb8d-406b-bf09-3d7968d19289/download/strecken_polyline.shx
-curl -o strecken_polyline.dbf $B/9ebe76c8-7578-4960-8c15-a0821a9b9c1a/download/strecken_polyline.dbf
-cd - && npm run build:geometry -- /tmp/geo
+npm run build:geometry
 ```
+
+Das Skript liest die Rohdaten aus `data/raw/geo-streckennetz-2019.zip` (unveränderte Dateien `strecken_polyline.shp/.shx/.dbf/.prj`, Quelle siehe oben) und braucht kein Netzwerk.
 
 Das Skript gibt je Abschnitt Länge, Umwegfaktor zur Luftlinie und die befahrenen DB-Streckennummern aus. Abschnitte mit Umwegfaktor über ~1,5 sollten geprüft werden.
 
@@ -129,6 +127,7 @@ js/incidents.js    Störungstypen und Wirkungen
 js/metrics.js      Kennzahlen, Zustandsfarben
 js/rng.js          deterministischer Zufallsgenerator
 data/              stations, routes, geometry, timetable, germany
+data/raw/          Rohdaten Geo-Streckennetz (Zip)
 tools/             Datenaufbereitung, Geometrie aus Geo-Streckennetz, Fahrplanoptimierung
 test/              node:test
 ```

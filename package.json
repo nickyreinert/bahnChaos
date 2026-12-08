@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "db-stations": "5.0.2",
+    "fflate": "^0.8.2",
     "leaflet": "1.9.4",
     "shapefile": "^0.6.6",
     "topojson-client": "3.1.0",
