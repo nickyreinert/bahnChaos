@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BAHNCHAOS – Simulation Deutschland</title>
+  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/map.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>BAHNCHAOS</h1>
+      <span class="subtitle">SIMULATION · DEUTSCHLAND · LIVE</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="kpi-label">Aktive Züge</span><span class="kpi-value" id="kpi-active">–</span></div>
+      <div class="kpi"><span class="kpi-label">Verspätete Züge</span><span class="kpi-value" id="kpi-delayed">–</span></div>
+      <div class="kpi"><span class="kpi-label">Ø Verspätung</span><span class="kpi-value" id="kpi-avg">–</span></div>
+      <div class="kpi"><span class="kpi-label">Betroffene Bahnhöfe</span><span class="kpi-value" id="kpi-stations">–</span></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div id="map"></div>
+
+    <aside class="panel">
+      <section>
+        <h2>Simulation</h2>
+        <div class="clock" id="clock">–</div>
+        <div class="row">
+          <button id="btn-play" type="button">Pause</button>
+          <label>Tempo
+            <select id="speed">
+              <option value="1">1 min/s</option>
+              <option value="5">5 min/s</option>
+              <option value="15">15 min/s</option>
+              <option value="60">1 h/s</option>
+              <option value="240">4 h/s</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Seed <input id="seed" type="number" min="1" step="1"></label>
+          <button id="btn-restart" type="button">Neustart</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Störungen</h2>
+        <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
+          <input id="rate" type="range" min="0" max="10" step="0.5">
+        </label>
+        <div class="row">
+          <select id="incident-type"></select>
+          <button id="btn-random-incident" type="button">Zufällig</button>
+        </div>
+        <p class="hint" id="incident-hint">Typ wählen, dann Strecke, Ort oder Zug auf der Karte anklicken – oder „Zufällig“.</p>
+        <ul class="log" id="incident-log"></ul>
+      </section>
+
+      <section>
+        <h2>Kennzahlen</h2>
+        <dl class="metrics">
+          <dt>Pünktlichkeit (an Halten, &lt; 6 min)</dt><dd id="m-punctuality">–</dd>
+          <dt>Zugausfälle</dt><dd id="m-cancelled">–</dd>
+          <dt>Netzverfügbarkeit</dt><dd id="m-availability">–</dd>
+          <dt>Aktive Störungen</dt><dd id="m-incidents">–</dd>
+          <dt>Primärverspätung (Summe)</dt><dd id="m-primary">–</dd>
+          <dt>Folgeverspätung (Summe)</dt><dd id="m-secondary">–</dd>
+          <dt>Anteil Folgeverspätung</dt><dd id="m-share">–</dd>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Legende</h2>
+        <ul class="legend">
+          <li><i class="sw green"></i>Normalbetrieb (&lt; 2 min)</li>
+          <li><i class="sw yellow"></i>leichte Verspätung (2–6 min)</li>
+          <li><i class="sw orange"></i>erhebliche Verspätung (6–15 min)</li>
+          <li><i class="sw red"></i>≥ 15 min oder Sperrung</li>
+          <li><i class="sw grey"></i>kein Verkehr (letzte 60 min)</li>
+          <li><i class="dot fv"></i>ICE/IC <i class="dot re"></i>RE</li>
+        </ul>
+        <p class="hint">Vereinfachtes Modell, keine echten Betriebsdaten.</p>
+      </section>
+    </aside>
+  </main>
+
+  <script src="assets/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

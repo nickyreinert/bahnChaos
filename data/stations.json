@@ -1,0 +1,590 @@
+[
+  {
+    "id": "AK",
+    "name": "Kiel Hbf",
+    "lat": 54.314985,
+    "lon": 10.131976,
+    "category": 2
+  },
+  {
+    "id": "AN",
+    "name": "Neumünster",
+    "lat": 54.075752,
+    "lon": 9.979816,
+    "category": 2
+  },
+  {
+    "id": "AL",
+    "name": "Lübeck Hbf",
+    "lat": 53.867547,
+    "lon": 10.669821,
+    "category": 2
+  },
+  {
+    "id": "AH",
+    "name": "Hamburg Hbf",
+    "lat": 53.552736,
+    "lon": 10.006909,
+    "category": 1
+  },
+  {
+    "id": "AHAR",
+    "name": "Hamburg-Harburg",
+    "lat": 53.455908,
+    "lon": 9.991701,
+    "category": 2
+  },
+  {
+    "id": "ALBG",
+    "name": "Lüneburg",
+    "lat": 53.249656,
+    "lon": 10.41989,
+    "category": 2
+  },
+  {
+    "id": "HU",
+    "name": "Uelzen",
+    "lat": 52.969781,
+    "lon": 10.553053,
+    "category": 2
+  },
+  {
+    "id": "HB",
+    "name": "Bremen Hbf",
+    "lat": 53.083481,
+    "lon": 8.813834,
+    "category": 2
+  },
+  {
+    "id": "HOLD",
+    "name": "Oldenburg (Oldb) Hbf",
+    "lat": 53.144323,
+    "lon": 8.222713,
+    "category": 2
+  },
+  {
+    "id": "WS",
+    "name": "Schwerin Hbf",
+    "lat": 53.634739,
+    "lon": 11.407455,
+    "category": 3
+  },
+  {
+    "id": "WR",
+    "name": "Rostock Hbf",
+    "lat": 54.078246,
+    "lon": 12.131079,
+    "category": 2
+  },
+  {
+    "id": "WW",
+    "name": "Wittenberge",
+    "lat": 53.003115,
+    "lon": 11.762871,
+    "category": 3
+  },
+  {
+    "id": "WNT",
+    "name": "Neustrelitz Hbf",
+    "lat": 53.359255,
+    "lon": 13.074603,
+    "category": 4
+  },
+  {
+    "id": "HH",
+    "name": "Hannover Hbf",
+    "lat": 52.376761,
+    "lon": 9.741021,
+    "category": 1
+  },
+  {
+    "id": "HHI",
+    "name": "Hildesheim Hbf",
+    "lat": 52.160626,
+    "lon": 9.953497,
+    "category": 2
+  },
+  {
+    "id": "HBS",
+    "name": "Braunschweig Hbf",
+    "lat": 52.252218,
+    "lon": 10.540295,
+    "category": 2
+  },
+  {
+    "id": "HWOB",
+    "name": "Wolfsburg Hbf",
+    "lat": 52.429498,
+    "lon": 10.787784,
+    "category": 2
+  },
+  {
+    "id": "HM",
+    "name": "Minden (Westf)",
+    "lat": 52.290138,
+    "lon": 8.934728,
+    "category": 3
+  },
+  {
+    "id": "HO",
+    "name": "Osnabrück Hbf",
+    "lat": 52.272851,
+    "lon": 8.061781,
+    "category": 2
+  },
+  {
+    "id": "HG",
+    "name": "Göttingen",
+    "lat": 51.536815,
+    "lon": 9.926072,
+    "category": 2
+  },
+  {
+    "id": "LS",
+    "name": "Stendal Hbf",
+    "lat": 52.594723,
+    "lon": 11.854412,
+    "category": 3
+  },
+  {
+    "id": "BSPA",
+    "name": "Berlin-Spandau",
+    "lat": 52.5346481,
+    "lon": 13.1968975,
+    "category": 2
+  },
+  {
+    "id": "BHBF",
+    "name": "Berlin Hauptbahnhof",
+    "lat": 52.525592,
+    "lon": 13.369545,
+    "category": 1
+  },
+  {
+    "id": "BPAF",
+    "name": "Berlin Südkreuz",
+    "lat": 52.475047,
+    "lon": 13.365319,
+    "category": 1
+  },
+  {
+    "id": "BFP",
+    "name": "Frankfurt (Oder)",
+    "lat": 52.336416,
+    "lon": 14.546496,
+    "category": 2
+  },
+  {
+    "id": "BCS",
+    "name": "Cottbus Hbf",
+    "lat": 51.750957,
+    "lon": 14.324162,
+    "category": 2
+  },
+  {
+    "id": "LW",
+    "name": "Lutherstadt Wittenberg Hauptbahnhof",
+    "lat": 51.867811,
+    "lon": 12.662285,
+    "category": 3
+  },
+  {
+    "id": "LBT",
+    "name": "Bitterfeld",
+    "lat": 51.622861,
+    "lon": 12.31685,
+    "category": 3
+  },
+  {
+    "id": "LL",
+    "name": "Leipzig Hbf",
+    "lat": 51.3454712,
+    "lon": 12.3820639,
+    "category": 1
+  },
+  {
+    "id": "LH",
+    "name": "Halle (Saale) Hbf",
+    "lat": 51.477509,
+    "lon": 11.987085,
+    "category": 2
+  },
+  {
+    "id": "LM",
+    "name": "Magdeburg Hbf",
+    "lat": 52.130349,
+    "lon": 11.626891,
+    "category": 2
+  },
+  {
+    "id": "DR",
+    "name": "Riesa",
+    "lat": 51.309654,
+    "lon": 13.287734,
+    "category": 3
+  },
+  {
+    "id": "DH",
+    "name": "Dresden Hbf",
+    "lat": 51.040563,
+    "lon": 13.732035,
+    "category": 1
+  },
+  {
+    "id": "DC",
+    "name": "Chemnitz Hbf",
+    "lat": 50.839696,
+    "lon": 12.930877,
+    "category": 2
+  },
+  {
+    "id": "UE",
+    "name": "Erfurt Hbf",
+    "lat": 50.972551,
+    "lon": 11.038499,
+    "category": 2
+  },
+  {
+    "id": "UEI",
+    "name": "Eisenach",
+    "lat": 50.976922,
+    "lon": 10.331986,
+    "category": 3
+  },
+  {
+    "id": "FFU",
+    "name": "Fulda",
+    "lat": 50.554723,
+    "lon": 9.683977,
+    "category": 2
+  },
+  {
+    "id": "FKW",
+    "name": "Kassel-Wilhelmshöhe",
+    "lat": 51.313114,
+    "lon": 9.446898,
+    "category": 2
+  },
+  {
+    "id": "EPD",
+    "name": "Paderborn Hbf",
+    "lat": 51.712979,
+    "lon": 8.740505,
+    "category": 2
+  },
+  {
+    "id": "EHM",
+    "name": "Hamm (Westf) Hbf",
+    "lat": 51.678078,
+    "lon": 7.807821,
+    "category": 2
+  },
+  {
+    "id": "EBIL",
+    "name": "Bielefeld Hbf",
+    "lat": 52.029261,
+    "lon": 8.532722,
+    "category": 2
+  },
+  {
+    "id": "EMST",
+    "name": "Münster (Westf) Hbf",
+    "lat": 51.956566,
+    "lon": 7.635715,
+    "category": 2
+  },
+  {
+    "id": "EDO",
+    "name": "Dortmund Hbf",
+    "lat": 51.517896,
+    "lon": 7.45929,
+    "category": 1
+  },
+  {
+    "id": "EBO",
+    "name": "Bochum Hbf",
+    "lat": 51.478609,
+    "lon": 7.223275,
+    "category": 2
+  },
+  {
+    "id": "EE",
+    "name": "Essen Hbf",
+    "lat": 51.451355,
+    "lon": 7.014793,
+    "category": 1
+  },
+  {
+    "id": "EDG",
+    "name": "Duisburg Hbf",
+    "lat": 51.429785,
+    "lon": 6.775903,
+    "category": 1
+  },
+  {
+    "id": "KD",
+    "name": "Düsseldorf Hbf",
+    "lat": 51.219962,
+    "lon": 6.794319,
+    "category": 1
+  },
+  {
+    "id": "KW",
+    "name": "Wuppertal Hbf",
+    "lat": 51.254363,
+    "lon": 7.149543,
+    "category": 2
+  },
+  {
+    "id": "EHG",
+    "name": "Hagen Hbf",
+    "lat": 51.362747,
+    "lon": 7.460249,
+    "category": 2
+  },
+  {
+    "id": "KK",
+    "name": "Köln Hbf",
+    "lat": 50.94303,
+    "lon": 6.958729,
+    "category": 1
+  },
+  {
+    "id": "KA",
+    "name": "Aachen Hbf",
+    "lat": 50.7678,
+    "lon": 6.091499,
+    "category": 2
+  },
+  {
+    "id": "KB",
+    "name": "Bonn Hbf",
+    "lat": 50.732008,
+    "lon": 7.097136,
+    "category": 2
+  },
+  {
+    "id": "KSIB",
+    "name": "Siegburg/Bonn",
+    "lat": 50.793915,
+    "lon": 7.203026,
+    "category": 3
+  },
+  {
+    "id": "FMT",
+    "name": "Montabaur",
+    "lat": 50.444834,
+    "lon": 7.825333,
+    "category": 4
+  },
+  {
+    "id": "KKO",
+    "name": "Koblenz Hbf",
+    "lat": 50.350929,
+    "lon": 7.588345,
+    "category": 2
+  },
+  {
+    "id": "STR",
+    "name": "Trier Hbf",
+    "lat": 49.756846,
+    "lon": 6.652453,
+    "category": 2
+  },
+  {
+    "id": "SSH",
+    "name": "Saarbrücken Hbf",
+    "lat": 49.241065,
+    "lon": 6.991021,
+    "category": 2
+  },
+  {
+    "id": "SKL",
+    "name": "Kaiserslautern Hbf",
+    "lat": 49.436137,
+    "lon": 7.768716,
+    "category": 2
+  },
+  {
+    "id": "FMZ",
+    "name": "Mainz Hbf",
+    "lat": 50.001117,
+    "lon": 8.25872,
+    "category": 2
+  },
+  {
+    "id": "FFLF",
+    "name": "Frankfurt am Main Flughafen Fernbahnhof",
+    "lat": 50.053167,
+    "lon": 8.570185,
+    "category": 3
+  },
+  {
+    "id": "FF",
+    "name": "Frankfurt (Main) Hbf",
+    "lat": 50.107145,
+    "lon": 8.663789,
+    "category": 1
+  },
+  {
+    "id": "FH",
+    "name": "Hanau Hbf",
+    "lat": 50.120953,
+    "lon": 8.929,
+    "category": 2
+  },
+  {
+    "id": "FG",
+    "name": "Gießen",
+    "lat": 50.579059,
+    "lon": 8.661462,
+    "category": 2
+  },
+  {
+    "id": "NAH",
+    "name": "Aschaffenburg Hbf",
+    "lat": 49.980557,
+    "lon": 9.143697,
+    "category": 2
+  },
+  {
+    "id": "NWH",
+    "name": "Würzburg Hbf",
+    "lat": 49.801796,
+    "lon": 9.93578,
+    "category": 2
+  },
+  {
+    "id": "FD",
+    "name": "Darmstadt Hbf",
+    "lat": 49.872503,
+    "lon": 8.629636,
+    "category": 2
+  },
+  {
+    "id": "RM",
+    "name": "Mannheim Hbf",
+    "lat": 49.479354,
+    "lon": 8.468921,
+    "category": 1
+  },
+  {
+    "id": "RH",
+    "name": "Heidelberg Hbf",
+    "lat": 49.403567,
+    "lon": 8.675442,
+    "category": 2
+  },
+  {
+    "id": "RK",
+    "name": "Karlsruhe Hbf",
+    "lat": 48.993515,
+    "lon": 8.402181,
+    "category": 1
+  },
+  {
+    "id": "RBR",
+    "name": "Bruchsal",
+    "lat": 49.124622,
+    "lon": 8.589649,
+    "category": 2
+  },
+  {
+    "id": "TV",
+    "name": "Vaihingen (Enz)",
+    "lat": 48.948118,
+    "lon": 8.957632,
+    "category": 4
+  },
+  {
+    "id": "TS",
+    "name": "Stuttgart Hbf",
+    "lat": 48.784084,
+    "lon": 9.181635,
+    "category": 1
+  },
+  {
+    "id": "TU",
+    "name": "Ulm Hbf",
+    "lat": 48.399437,
+    "lon": 9.982227,
+    "category": 2
+  },
+  {
+    "id": "MA",
+    "name": "Augsburg Hbf",
+    "lat": 48.365441,
+    "lon": 10.88557,
+    "category": 1
+  },
+  {
+    "id": "MH",
+    "name": "München Hbf",
+    "lat": 48.140232,
+    "lon": 11.558335,
+    "category": 1
+  },
+  {
+    "id": "MIH",
+    "name": "Ingolstadt Hbf",
+    "lat": 48.744541,
+    "lon": 11.437337,
+    "category": 2
+  },
+  {
+    "id": "NN",
+    "name": "Nürnberg Hbf",
+    "lat": 49.445616,
+    "lon": 11.082989,
+    "category": 1
+  },
+  {
+    "id": "NBA",
+    "name": "Bamberg",
+    "lat": 49.900759,
+    "lon": 10.899489,
+    "category": 2
+  },
+  {
+    "id": "NRH",
+    "name": "Regensburg Hbf",
+    "lat": 49.011672,
+    "lon": 12.099617,
+    "category": 2
+  },
+  {
+    "id": "NPA",
+    "name": "Passau Hbf",
+    "lat": 48.573632,
+    "lon": 13.450776,
+    "category": 3
+  },
+  {
+    "id": "MLA",
+    "name": "Landshut (Bay) Hbf",
+    "lat": 48.547492,
+    "lon": 12.13593,
+    "category": 2
+  },
+  {
+    "id": "MRO",
+    "name": "Rosenheim",
+    "lat": 47.850018,
+    "lon": 12.119202,
+    "category": 2
+  },
+  {
+    "id": "RO",
+    "name": "Offenburg",
+    "lat": 48.476475,
+    "lon": 7.946723,
+    "category": 2
+  },
+  {
+    "id": "RF",
+    "name": "Freiburg (Breisgau) Hbf",
+    "lat": 47.997697,
+    "lon": 7.84117,
+    "category": 2
+  }
+]

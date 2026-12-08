@@ -1,0 +1,21 @@
+#map {
+  flex: 1;
+  background: #070b10;
+}
+
+.train-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 450;
+  pointer-events: none;
+}
+
+.leaflet-container { cursor: crosshair; }
+
+.leaflet-control-attribution {
+  background: rgba(11, 17, 24, 0.8) !important;
+  color: #7d8da0;
+}
+
+.leaflet-control-attribution a { color: #9fb3c8; }
