@@ -60,6 +60,9 @@ export function buildService(network, line, reverse) {
 }
 
 // Alle Zugfahrten eines Tages (day = 0, 1, …), sortiert nach Abfahrt.
+// Optionale Linienfelder aus der Infrastruktur-Konfiguration:
+// keep: Anteil der Abfahrten, der gefahren wird (gleichmäßig ausgedünnt, erste Abfahrt bleibt),
+// shift: [min, min] Versatz je Richtung für Teilstücke geteilter Linien.
 export function generateTrains(network, lines, day) {
   const trains = [];
   for (const line of lines) {
@@ -67,7 +70,12 @@ export function generateTrains(network, lines, day) {
     for (const dir of [0, 1]) {
       const service = buildService(network, line, dir === 1);
       const end = day * DAY + parseTime(line.last);
-      for (let start = day * DAY + parseTime(line.first) + line.offset[dir]; start <= end; start += line.interval) {
+      const keep = line.keep ?? 1;
+      const shift = line.shift?.[dir] ?? 0;
+      let k = 0;
+      for (let planned = day * DAY + parseTime(line.first) + line.offset[dir]; planned <= end; planned += line.interval, k++) {
+        if (Math.floor(k * keep) === Math.floor((k - 1) * keep)) continue;
+        const start = planned + shift;
         byDir[dir].push({
           id: `${line.id}-${dir}-${day}-${formatTime(start)}`,
           line: line.id,

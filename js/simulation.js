@@ -1,7 +1,7 @@
 // Simulationskern. Unabhängig von der Darstellung (läuft auch in Node).
 //
 // Verspätungsfortpflanzung entsteht aus drei Regeln, nicht aus einer eigenen Formel:
-// 1. Ein Abschnitt darf je Richtung erst HEADWAY_MIN nach dem vorigen Zug befahren werden.
+// 1. Ein Abschnitt darf je Richtung erst headway Minuten nach dem vorigen Zug befahren werden.
 // 2. Auf einem Abschnitt gibt es kein Überholen: Ein Zug hält GAP_KM Abstand zum vorausfahrenden.
 // 3. Kein Zug fährt vor seiner Planabfahrt ab.
 // 4. Eine Fahrt beginnt erst, wenn ihr Fahrzeug aus der Vorfahrt angekommen und gewendet ist (Umlauf).
@@ -12,12 +12,13 @@ import { applyIncidentEffects, spawnRandomIncident } from './incidents.js';
 import { mulberry32 } from './rng.js';
 
 export const DT = 0.25; // Minuten je Simulationsschritt
-export const HEADWAY_MIN = 3; // Mindestzugfolgezeit je Richtung (Modellannahme)
+export const HEADWAY_MIN = 3; // Standard-Mindestzugfolgezeit je Richtung (Modellannahme)
 export const GAP_KM = 2; // Mindestabstand auf dem Abschnitt (Modellannahme)
 export const HISTORY_WINDOW = 60; // Minuten, über die Strecken- und Bahnhofszustände gemittelt werden
 
 export class Simulation {
-  constructor({ network, lines, seed = 1, start = 5 * 60, randomIncidentsPerHour = 0 }) {
+  constructor({ network, lines, seed = 1, start = 5 * 60, randomIncidentsPerHour = 0, headway = HEADWAY_MIN }) {
+    this.headway = headway;
     this.network = network;
     this.lines = lines;
     this.rng = mulberry32(seed);
@@ -36,7 +37,10 @@ export class Simulation {
       history: [] // { t, delay } beim Verlassen des Abschnitts
     }));
     this.stationHistory = new Map(network.stations.map((s) => [s.id, []]));
-    this.stats = { arrivals: 0, punctualArrivals: 0, completed: 0, cancelled: 0, lostPrimary: 0, lostSecondary: 0 };
+    this.stats = {
+      started: 0, arrivals: 0, punctualArrivals: 0, arrivalDelaySum: 0, completed: 0, cancelled: 0,
+      lostPrimary: 0, lostSecondary: 0, affectedStations: new Set() // Bahnhöfe mit mindestens einer Ankunft ≥ PUNCTUAL_LIMIT
+    };
   }
 
   step() {
@@ -49,6 +53,7 @@ export class Simulation {
       const tr = this.pending.shift();
       tr.state = 'station';
       tr.readyAt = t;
+      this.stats.started += 1;
       this.active.push(tr);
     }
     if (this.rng() < (this.randomIncidentsPerHour * DT) / 60) spawnRandomIncident(this);
@@ -67,8 +72,8 @@ export class Simulation {
   entryBlocker(es, dir, t) {
     if (es.blocked) return 'incident';
     const since = t - es.lastEntry[dir];
-    if (since < HEADWAY_MIN) return 'traffic';
-    if (since < HEADWAY_MIN * es.headwayFactor) return 'incident';
+    if (since < this.headway) return 'traffic';
+    if (since < this.headway * es.headwayFactor) return 'incident';
     const queue = es.queues[dir];
     if (queue.length && queue[queue.length - 1].pos < GAP_KM) return 'traffic';
     return null;
@@ -134,7 +139,9 @@ export class Simulation {
     if (node.stop) {
       pushHistory(this.stationHistory.get(node.station), time, tr.delay);
       this.stats.arrivals += 1;
+      this.stats.arrivalDelaySum += tr.delay;
       if (tr.delay < PUNCTUAL_LIMIT) this.stats.punctualArrivals += 1;
+      else this.stats.affectedStations.add(node.station);
     }
     if (tr.i === tr.nodes.length - 1) {
       tr.state = 'done';

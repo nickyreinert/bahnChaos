@@ -1,7 +1,7 @@
 // Kennzahlen und Zustandsfarben für Strecken und Bahnhöfe.
 import { liveDelay, PUNCTUAL_LIMIT, HISTORY_WINDOW } from './simulation.js';
 
-// Mittlere Verspätung (min) → Stufe. Grau = kein Verkehr im Zeitfenster.
+// Mittlere Verspätung (min) → Stufe. Grau = kein Verkehr im Zeitfenster, closed = stillgelegt.
 export function delayLevel(delay) {
   if (delay < 2) return 'green';
   if (delay < PUNCTUAL_LIMIT) return 'yellow';
@@ -30,7 +30,10 @@ export function computeStatus(sim) {
     return m === null ? 'grey' : delayLevel(m);
   };
   return {
-    edges: edgeDelays.map((d, i) => (sim.edgeState[i].blocked ? 'red' : level(d))),
+    edges: edgeDelays.map((d, i) => {
+      if (network.edges[i].closed) return 'closed';
+      return sim.edgeState[i].blocked ? 'red' : level(d);
+    }),
     stations: new Map([...stationDelays].map(([id, d]) => [id, level(d)]))
   };
 }
@@ -39,6 +42,7 @@ export function computeMetrics(sim, status = computeStatus(sim)) {
   const delays = sim.active.map((tr) => liveDelay(tr, sim.t));
   const { stats } = sim;
   const lost = stats.lostPrimary + stats.lostSecondary;
+  const open = sim.network.edges.filter((e) => !e.closed).map((e) => e.index);
   const affected = [...status.stations.values()].filter((l) => l === 'orange' || l === 'red').length;
   return {
     activeTrains: delays.length,
@@ -47,7 +51,8 @@ export function computeMetrics(sim, status = computeStatus(sim)) {
     punctuality: stats.arrivals ? stats.punctualArrivals / stats.arrivals : 1,
     cancelled: stats.cancelled,
     affectedStations: affected,
-    availability: sim.edgeState.filter((es) => !es.blocked).length / sim.edgeState.length,
+    // Anteil der nicht stillgelegten Abschnitte, die gerade befahrbar sind.
+    availability: open.length ? open.filter((i) => !sim.edgeState[i].blocked).length / open.length : 0,
     activeIncidents: sim.incidents.filter((i) => i.end > sim.t).length,
     lostPrimary: stats.lostPrimary,
     lostSecondary: stats.lostSecondary,

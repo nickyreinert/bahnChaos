@@ -1,6 +1,6 @@
 # BAHNCHAOS
 
-Interaktive Simulation des deutschen Fernverkehrs- und RE-Netzes im Browser. Stand: **Phase 1 (Prototyp)** plus reale Streckengeometrie und Fahrzeugumläufe aus Phase 2.
+Interaktive Simulation des deutschen Fernverkehrs- und RE-Netzes im Browser. Stand: Phase 1 (Prototyp), reale Streckengeometrie, Fahrzeugumläufe, Infrastruktur-Sandbox, Szenarien und Szenarienvergleich.
 
 ## Starten
 
@@ -22,8 +22,11 @@ Keine Build-Schritte, keine externen Server zur Laufzeit. Leaflet liegt in `asse
 - **Pause / Tempo**: 1 Simulationsminute bis 4 Stunden pro Sekunde.
 - **Seed / Neustart**: gleicher Seed → identischer Ablauf der Zufallsstörungen.
 - **Zufallsstörungen**: Rate pro Simulationsstunde.
-- **Manuelle Störung**: Typ wählen, dann auf der Karte klicken – Strecke (Streckenereignisse), beliebiger Ort (Unwetter, Radius 80 km) oder Zug (Zugausfall, verspäteter Zug). „Zufällig“ wählt das Ziel selbst.
-- Einstellungen werden im LocalStorage gespeichert.
+- **Störung auslösen**: Typ und Ort wählen, dann „Auslösen“. Ort ist „Klick auf Karte“, „Zufällig“ oder ein Bahnhof aus der Liste. Wirkung an einem Bahnhof: Streckenereignisse sperren/verlangsamen alle angrenzenden Abschnitte, Unwetter wirkt im Radius 80 km um den Bahnhof, Zugereignisse treffen einen Zug am Bahnhof oder auf einem angrenzenden Abschnitt.
+- **Infrastruktur**: vordefiniertes Szenario wählen oder selbst einstellen – Anteil gefahrener Verbindungen, Mindestzugfolgezeit, Geschwindigkeitsfaktor, einzelne Linien an/aus. „Karte bearbeiten“: Klick nahe einem Bahnhof schaltet dessen Halt um, sonst wird der nächste Abschnitt stillgelegt bzw. wieder geöffnet. Eigene Konfigurationen lassen sich unter einem Namen speichern.
+- **Szenarienvergleich**: zwei Szenarien (vordefiniert, eigene oder „Aktuelle Konfiguration“) über 1–30 Seeds je einen Tag (05:00–24:00) simulieren, Ausgabe Mittelwert (min–max). Läuft in einem Web Worker.
+- Einstellungen und eigene Szenarien werden im LocalStorage gespeichert.
+- Auf schmalen Bildschirmen (≤ 800 px) liegt die Karte oben, die Einstellungen darunter. Die Karte lässt sich nicht über Deutschland hinaus verschieben.
 
 ## Was enthalten ist
 
@@ -34,13 +37,15 @@ Keine Build-Schritte, keine externen Server zur Laufzeit. Leaflet liegt in `asse
 - Verspätungsfortpflanzung über Kapazitätsregeln, Trennung von Primär- und Folgeverspätung.
 - Kennzahlen: aktive/verspätete Züge, Ø Verspätung, betroffene Bahnhöfe, Pünktlichkeit, Ausfälle, Netzverfügbarkeit.
 
-Nicht enthalten (spätere Phasen): Anschlüsse/Umstiege, Bahnhofsgleiskapazität, eingleisige Abschnitte, S-Bahn/RB/Güterverkehr, Umleitungen, Infrastruktur-Sandbox, Szenarien, Vergleich von Läufen, Zurückspulen, Erholungszeit.
+- Infrastruktur-Sandbox, sechs vordefinierte Szenarien (`data/scenarios.json`), Szenarienvergleich über mehrere Seeds.
+
+Nicht enthalten: Anschlüsse/Umstiege, Bahnhofsgleiskapazität, eingleisige Abschnitte, S-Bahn/RB/Güterverkehr, Umleitungen, Zurückspulen, Erholungszeit.
 
 ## Modell
 
 Zeitschritt `DT = 0.25` min. Fortpflanzung entsteht ausschließlich aus vier Regeln (`js/simulation.js`):
 
-1. Mindestzugfolgezeit je Abschnitt und Richtung: 3 min.
+1. Mindestzugfolgezeit je Abschnitt und Richtung: 3 min (in der Sandbox 2–8 min einstellbar).
 2. Kein Überholen auf dem Abschnitt, Mindestabstand 2 km zum vorausfahrenden Zug. Überholen nur in Bahnhöfen.
 3. Keine Abfahrt vor Planzeit.
 4. Umlauf: Die erste Abfahrt einer Fahrt wartet auf das Fahrzeug der Vorfahrt plus Mindestwendezeit.
@@ -71,6 +76,45 @@ Folgen der Vereinfachungen:
 - Je Bahnhofspaar gibt es genau einen Weg. Parallele Neubau- und Altstrecken sind nicht getrennt; RE fahren dort, wo das Modell den schnellsten Weg wählt.
 - Datenstand 10/2019: Später eröffnete Strecken fehlen, u. a. die Neubaustrecke Wendlingen – Ulm (Stuttgart – Ulm läuft über die Filstalbahn, max. 160 km/h).
 - Eingleisigkeit (`gleisanzahl`) liegt in den Daten vor, wird aber noch nicht verwendet.
+
+## Infrastruktur und Szenarien
+
+`js/infrastructure.js` erzeugt aus den unveränderten Basisdaten und einer Konfiguration Netz und Linien:
+
+| Stellschraube | Wirkung |
+| --- | --- |
+| `keepShare` | Anteil gefahrener Abfahrten je Linie und Richtung, gleichmäßig über den Tag verteilt (Abfahrt k fährt, wenn `floor(k·keep) ≠ floor((k−1)·keep)`) |
+| `closedEdges` | stillgelegte Abschnitte; eine Linie zerfällt dort in Teilstücke, die mit unverändertem Fahrplan fahren |
+| `closedStations` | Bahnhöfe ohne Halt; Züge fahren durch. Ist der Bahnhof Endpunkt einer Linie, wird dort weiter gehalten |
+| `disabledLines` | entfernte Linien |
+| `headway` | Mindestzugfolgezeit |
+| `speedFactor` | Faktor auf alle Streckengeschwindigkeiten |
+
+Szenarioregeln: `mainAxesOnly` legt alle Abschnitte still, die keine ICE-Linie befährt. `stopCategoryMax` hält nur in Bahnhöfen bis zu dieser DB-Bahnhofskategorie.
+
+Gleicher Seed bedeutet in jeder Konfiguration dieselbe Folge von Zufallsstörungen (Zeitpunkt, Typ, Ort); die Zielauswahl verbraucht unabhängig vom Netzzustand gleich viele Zufallszahlen. Unterschiede zwischen Szenarien kommen damit aus der Infrastruktur, nicht aus anderem Störungsglück.
+
+Einschränkungen:
+
+- Keine Umleitung: Ein Zug, dessen Weg über einen stillgelegten Abschnitt führt, endet davor; das Teilstück dahinter beginnt neu.
+- Störungen, die einen stillgelegten Abschnitt treffen, bleiben wirkungslos. Die Störungsrate pro Stunde ist für alle Szenarien gleich, nicht pro Streckenkilometer oder Zug skaliert.
+- Der Fahrplan wird bei Ausdünnung nicht neu optimiert.
+- Eine Änderung der Infrastruktur startet die Simulation mit gleichem Seed neu und spult zur aktuellen Uhrzeit vor; manuell ausgelöste Störungen gehen dabei verloren.
+
+### Beobachtung Szenarien
+
+`runScenario`, Seeds 1–10, 2 Zufallsstörungen/h, 05:00–24:00. Mittelwert (min–max):
+
+| Szenario | Fahrten | Pünktlichkeit an Halten | Ø Ankunftsverspätung (min) | Anteil Folgeverspätung |
+| --- | --- | --- | --- | --- |
+| heute | 2137 | 88,2 % (74,0–97,0) | 6,14 (1,01–20,69) | 49 % (25–61) |
+| minus20 | 1659 | 90,8 % (81,1–97,9) | 4,53 (0,74–14,67) | 31 % (11–42) |
+| minus40 | 1303 | 91,7 % (83,3–97,8) | 3,86 (0,79–12,57) | 19 % (8–34) |
+| minus60 | 836 | 91,4 % (81,1–98,2) | 3,95 (0,50–14,88) | 11 % (2–32) |
+| achsen | 1083 | 87,2 % (71,6–97,0) | 6,79 (0,77–24,34) | 45 % (16–60) |
+| maximal | 424 | 89,8 % (74,9–97,0) | 4,97 (0,50–23,11) | 13 % (5–39) |
+
+Die Streuung zwischen Seeds ist größer als die Unterschiede zwischen den Szenarien bei der Pünktlichkeit. Der Anteil Folgeverspätung sinkt mit der Ausdünnung deutlich. „achsen“ liegt trotz halbierter Fahrtenzahl nahe bei „heute“. Ursachen sind nicht einzeln gemessen; naheliegend, aber nicht geprüft: weniger gegenseitige Blockade, längere Wendereserven in den Umläufen, und bei „achsen“ bleiben gerade die dichtesten Abschnitte erhalten.
 
 ### Fahrplankonstruktion
 
@@ -127,10 +171,13 @@ js/map.js          Leaflet-Darstellung, Trefferprüfung bei Klicks
 js/network.js      Graph aus Bahnhöfen und Abschnitten, Geschwindigkeitsprofil, Position auf der Linie
 js/trains.js       Zugtypen, Fahrplanberechnung, Zugerzeugung je Tag
 js/simulation.js   Simulationskern (ohne DOM, läuft in Node)
+js/infrastructure.js  Konfiguration → Netz und Linien, Szenarioregeln
+js/compare.js      Mehrfachläufe und Zusammenfassung für den Szenarienvergleich
+js/compare-worker.js  Web Worker für den Vergleich
 js/incidents.js    Störungstypen und Wirkungen
 js/metrics.js      Kennzahlen, Zustandsfarben
 js/rng.js          deterministischer Zufallsgenerator
-data/              stations, routes, geometry, timetable, germany
+data/              stations, routes, geometry, timetable, germany, scenarios
 data/raw/          Rohdaten Geo-Streckennetz (Zip)
 tools/             Datenaufbereitung, Geometrie aus Geo-Streckennetz, Fahrplanoptimierung
 test/              node:test

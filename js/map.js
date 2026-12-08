@@ -8,19 +8,27 @@ export const LEVEL_COLORS = {
   yellow: '#f1c40f',
   orange: '#e67e22',
   red: '#e74c3c',
-  grey: '#5b6675'
+  grey: '#5b6675',
+  closed: '#5b6675'
 };
 
 const PICK_RADIUS_PX = 15;
 
 export function createMap(element, { germany, network }) {
   const L = globalThis.L;
-  const map = L.map(element, { preferCanvas: true, zoomAnimation: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 10 });
+  const map = L.map(element, { preferCanvas: true, zoomAnimation: false, zoomSnap: 0.25, maxZoom: 10, maxBoundsViscosity: 1 });
   const outline = L.geoJSON(germany, {
     interactive: false,
     style: { color: '#3b4b5e', weight: 1, fillColor: '#121a24', fillOpacity: 1 }
   }).addTo(map);
-  map.fitBounds(outline.getBounds());
+  // Verschieben und Herauszoomen nur so weit, dass Deutschland den Ausschnitt füllt.
+  const bounds = outline.getBounds();
+  map.setMaxBounds(bounds.pad(0.05));
+  const fit = () => {
+    map.setMinZoom(map.getBoundsZoom(bounds));
+    map.fitBounds(bounds);
+  };
+  fit();
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('Bahnhöfe: Deutsche Bahn (CC BY 4.0) · Strecken: DB Netz AG, Geo-Streckennetz 2019 (CC BY 4.0) · Grenzen: Natural Earth · <a href="https://leafletjs.com">Leaflet</a>');
 
@@ -54,7 +62,10 @@ export function createMap(element, { germany, network }) {
     canvas.style.height = `${size.y}px`;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
-  map.on('resize', resize);
+  map.on('resize', () => {
+    resize();
+    fit();
+  });
   resize();
 
   function trainLatLng(tr) {
@@ -66,9 +77,31 @@ export function createMap(element, { germany, network }) {
   return {
     map,
 
-    setStatus(status) {
-      status.edges.forEach((level, i) => edgeLines[i].setStyle({ color: LEVEL_COLORS[level] }));
-      for (const [id, level] of status.stations) stationMarkers.get(id).setStyle({ fillColor: LEVEL_COLORS[level] });
+    // stops: Menge der Bahnhöfe mit Halt; Bahnhöfe ohne Halt werden hohl gezeichnet.
+    setStatus(status, stops) {
+      status.edges.forEach((level, i) => edgeLines[i].setStyle(level === 'closed'
+        ? { color: LEVEL_COLORS.closed, opacity: 0.35, dashArray: '3 6', weight: 2 }
+        : { color: LEVEL_COLORS[level], opacity: 0.9, dashArray: null, weight: 3 }));
+      for (const [id, level] of status.stations) {
+        stationMarkers.get(id).setStyle(stops.has(id)
+          ? { fillColor: LEVEL_COLORS[level], fillOpacity: 1, color: '#0b1118' }
+          : { fillOpacity: 0, color: LEVEL_COLORS.closed });
+      }
+    },
+
+    // Nächster Bahnhof zum Klickpunkt (id) oder null.
+    nearestStation(clickLatLng) {
+      const p = map.latLngToLayerPoint(clickLatLng);
+      let best = null;
+      let bestDist = PICK_RADIUS_PX;
+      for (const s of network.stations) {
+        const d = p.distanceTo(map.latLngToLayerPoint([s.lat, s.lon]));
+        if (d < bestDist) {
+          bestDist = d;
+          best = s.id;
+        }
+      }
+      return best;
     },
 
     drawTrains(sim) {

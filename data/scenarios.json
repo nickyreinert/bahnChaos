@@ -1,0 +1,8 @@
+[
+  { "id": "heute", "name": "Deutschland heute (Referenz)", "config": {} },
+  { "id": "minus20", "name": "20 % weniger Verbindungen", "config": { "keepShare": 0.8 } },
+  { "id": "minus40", "name": "40 % weniger Verbindungen", "config": { "keepShare": 0.6 } },
+  { "id": "minus60", "name": "60 % weniger Verbindungen", "config": { "keepShare": 0.4 } },
+  { "id": "achsen", "name": "Nur Hauptverkehrsachsen (ICE-Strecken)", "config": {}, "rules": { "mainAxesOnly": true } },
+  { "id": "maximal", "name": "Maximale Ausdünnung (ICE-Strecken, 40 % Verbindungen, Halt nur in Kategorie-1-Bahnhöfen)", "config": { "keepShare": 0.4 }, "rules": { "mainAxesOnly": true, "stopCategoryMax": 1 } }
+]

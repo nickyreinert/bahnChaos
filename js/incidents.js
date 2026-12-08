@@ -31,20 +31,30 @@ function edgeWithin(edge, center, radiusKm) {
   return edge.geometry.some(([lat, lon]) => haversineKm(center, { lat, lon }) <= radiusKm);
 }
 
-// target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train } für Zugereignisse.
+// target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train } für Zugereignisse,
+// { station } für alle Ereignistypen (Strecke: alle Abschnitte am Bahnhof, Unwetter: um den Bahnhof,
+// Zug: ein Zug am Bahnhof oder auf einem angrenzenden Abschnitt).
 // Ohne target wird zufällig gewählt. Gibt das Ereignis zurück oder null, wenn kein Ziel existiert.
+// Zufallsziele verbrauchen unabhängig vom Netzzustand gleich viele Zufallszahlen. So erzeugt derselbe
+// Seed in verschiedenen Infrastruktur-Konfigurationen dieselbe Störungsfolge.
 export function createIncident(sim, typeKey, target = {}) {
   const def = INCIDENT_TYPES[typeKey];
   const { rng, network, t } = sim;
   const duration = def.duration ? def.duration[0] + rng() * (def.duration[1] - def.duration[0]) : 0;
   const incident = { id: sim.incidents.length + 1, type: typeKey, label: def.label, start: t, end: t + duration, edges: [], train: null, line: null, place: '' };
 
-  if (def.target === 'edge') {
+  const station = target.station ? network.stationById.get(target.station) : null;
+  if (def.target === 'edge' && station) {
+    for (const edge of network.edges) {
+      if (edge.a === station.id || edge.b === station.id) incident.edges.push({ edge: edge.index, effect: def.effect });
+    }
+    incident.place = station.name;
+  } else if (def.target === 'edge') {
     const edge = network.edges[target.edge ?? Math.floor(rng() * network.edges.length)];
     incident.edges.push({ edge: edge.index, effect: def.effect });
     incident.place = `${network.stationById.get(edge.a).name} – ${network.stationById.get(edge.b).name}`;
   } else if (def.target === 'area') {
-    const center = target.lat !== undefined ? target : pick(rng, network.stations);
+    const center = station ?? (target.lat !== undefined ? target : pick(rng, network.stations));
     for (const edge of network.edges) {
       if (edgeWithin(edge, center, def.radiusKm)) {
         const effect = rng() < def.blockShare ? { blocked: true } : def.effect;
@@ -53,8 +63,12 @@ export function createIncident(sim, typeKey, target = {}) {
     }
     incident.place = center.name ?? `${center.lat.toFixed(2)}° N, ${center.lon.toFixed(2)}° O`;
   } else {
-    const running = sim.active.filter((tr) => tr.state === 'station' || tr.state === 'run');
-    const train = target.train ?? (running.length ? pick(rng, running) : null);
+    const touches = (tr) => station && (tr.state === 'run'
+      ? [network.edges[tr.legs[tr.i].edge].a, network.edges[tr.legs[tr.i].edge].b].includes(station.id)
+      : tr.nodes[tr.i].station === station.id);
+    const candidates = sim.active.filter((tr) => (tr.state === 'station' || tr.state === 'run') && (!station || touches(tr)));
+    const u = target.train ? 0 : rng();
+    const train = target.train ?? (candidates.length ? candidates[Math.floor(u * candidates.length)] : null);
     if (!train) return null;
     incident.train = train.id;
     incident.line = train.line;

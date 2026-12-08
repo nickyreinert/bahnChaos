@@ -2,6 +2,11 @@
 
 const EARTH_RADIUS_KM = 6371;
 
+// Richtungsunabhängiger Schlüssel eines Abschnitts, z. B. "AH|AHAR".
+export function edgeKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
 export function haversineKm(a, b) {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad;
@@ -13,7 +18,8 @@ export function haversineKm(a, b) {
 
 // stations: [{id, name, lat, lon, category}], routes: [{a, b}],
 // geometry: [{a, b, km, profile: [[km, vmax], …], geometry: [[lat, lon], …]}] (Richtung a → b)
-export function buildNetwork(stations, routes, geometry) {
+// speedFactor skaliert alle Streckengeschwindigkeiten (Infrastruktur-Stellschraube).
+export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
   const stationById = new Map(stations.map((s) => [s.id, s]));
   const geometryByPair = new Map(geometry.map((g) => [`${g.a}|${g.b}`, g]));
   const edges = routes.map((r, index) => {
@@ -22,7 +28,7 @@ export function buildNetwork(stations, routes, geometry) {
     if (!g) throw new Error(`Keine Geometrie für Strecke ${r.a}–${r.b}`);
     let start = 0;
     const segments = g.profile.map(([km, v]) => {
-      const seg = { start, end: start + km, v };
+      const seg = { start, end: start + km, v: v * speedFactor };
       start += km;
       return seg;
     });
@@ -34,7 +40,7 @@ export function buildNetwork(stations, routes, geometry) {
       raw.push(raw[i - 1] + haversineKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }));
     }
     const scale = raw[raw.length - 1] > 0 ? start / raw[raw.length - 1] : 0;
-    return { index, a: r.a, b: r.b, km: start, segments, geometry: g.geometry, cum: raw.map((x) => x * scale) };
+    return { index, a: r.a, b: r.b, key: edgeKey(r.a, r.b), closed: false, km: start, segments, geometry: g.geometry, cum: raw.map((x) => x * scale) };
   });
   const edgeByPair = new Map();
   for (const e of edges) {

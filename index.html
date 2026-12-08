@@ -52,12 +52,41 @@
         <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
           <input id="rate" type="range" min="0" max="10" step="0.5">
         </label>
-        <div class="row">
+        <div class="row wrap">
           <select id="incident-type"></select>
-          <button id="btn-random-incident" type="button">Zufällig</button>
+          <select id="incident-place"></select>
+          <button id="btn-incident" type="button">Auslösen</button>
         </div>
-        <p class="hint" id="incident-hint">Typ wählen, dann Strecke, Ort oder Zug auf der Karte anklicken – oder „Zufällig“.</p>
+        <p class="hint" id="incident-hint">Typ und Ort wählen. Bei „auf der Karte anklicken“ eine Strecke, einen Ort oder einen Zug anklicken.</p>
         <ul class="log" id="incident-log"></ul>
+      </section>
+
+      <section>
+        <h2>Infrastruktur</h2>
+        <label class="block">Szenario
+          <select id="scenario" class="full"></select>
+        </label>
+        <label class="block">Verbindungen: <span id="keep-label"></span>
+          <input id="keep" type="range" min="0.2" max="1" step="0.05">
+        </label>
+        <label class="block">Mindestzugfolgezeit: <span id="headway-label"></span>
+          <input id="headway" type="range" min="2" max="8" step="0.5">
+        </label>
+        <label class="block">Streckengeschwindigkeit: <span id="speedfactor-label"></span>
+          <input id="speedfactor" type="range" min="0.5" max="1" step="0.05">
+        </label>
+        <button id="btn-edit" type="button" class="full">Netz auf der Karte bearbeiten</button>
+        <p class="hint" id="infra-summary"></p>
+        <details>
+          <summary>Linien</summary>
+          <div class="line-list" id="line-list"></div>
+        </details>
+        <div class="row">
+          <input id="scenario-name" type="text" placeholder="Name für eigenes Szenario">
+          <button id="btn-save-scenario" type="button">Speichern</button>
+          <button id="btn-delete-scenario" type="button">Löschen</button>
+        </div>
+        <p class="hint">Änderungen starten die Simulation neu und spulen bis zur aktuellen Uhrzeit vor (gleicher Seed). Manuell ausgelöste Störungen entfallen dabei. Stillgelegte Strecken teilen Linien; es gibt keine Umleitungen.</p>
       </section>
 
       <section>
@@ -65,12 +94,24 @@
         <dl class="metrics">
           <dt>Pünktlichkeit (an Halten, &lt; 6 min)</dt><dd id="m-punctuality">–</dd>
           <dt>Zugausfälle</dt><dd id="m-cancelled">–</dd>
-          <dt>Netzverfügbarkeit</dt><dd id="m-availability">–</dd>
+          <dt>Netzverfügbarkeit (ohne Stilllegungen)</dt><dd id="m-availability">–</dd>
           <dt>Aktive Störungen</dt><dd id="m-incidents">–</dd>
           <dt>Primärverspätung (Summe)</dt><dd id="m-primary">–</dd>
           <dt>Folgeverspätung (Summe)</dt><dd id="m-secondary">–</dd>
           <dt>Anteil Folgeverspätung</dt><dd id="m-share">–</dd>
         </dl>
+      </section>
+
+      <section>
+        <h2>Szenarienvergleich</h2>
+        <label class="block">A <select id="compare-a" class="full"></select></label>
+        <label class="block">B <select id="compare-b" class="full"></select></label>
+        <div class="row">
+          <label>Läufe <input id="compare-seeds" type="number" min="1" max="30" value="10"></label>
+          <button id="btn-compare" type="button">Vergleichen</button>
+        </div>
+        <p class="hint" id="compare-status">Gleiche Seeds und damit gleiche Störungsfolge in beiden Szenarien. Störungsrate wie oben eingestellt.</p>
+        <table class="compare" id="compare-table"></table>
       </section>
 
       <section>
@@ -81,6 +122,7 @@
           <li><i class="sw orange"></i>erhebliche Verspätung (6–15 min)</li>
           <li><i class="sw red"></i>≥ 15 min oder Sperrung</li>
           <li><i class="sw grey"></i>kein Verkehr (letzte 60 min)</li>
+          <li><i class="sw dashed"></i>stillgelegt · ○ Bahnhof ohne Halt</li>
           <li><i class="dot fv"></i>ICE/IC <i class="dot re"></i>RE</li>
         </ul>
         <p class="hint">Vereinfachtes Modell, keine echten Betriebsdaten.</p>
