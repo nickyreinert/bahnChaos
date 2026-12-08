@@ -1,10 +1,12 @@
 // Zugtypen, Fahrplanberechnung und Erzeugung der Zugfahrten eines Tages.
+import { speedLimit } from './network.js';
 
-// vmax in km/h, Haltezeiten in Minuten (planmäßig / technisch minimal).
+// vmax in km/h, Haltezeiten in Minuten (planmäßig / technisch minimal),
+// turnaround: Mindestwendezeit am Endbahnhof in Minuten. Modellannahmen.
 export const TRAIN_TYPES = {
-  ICE: { vmax: 300, dwell: 2, minDwell: 1 },
-  IC: { vmax: 200, dwell: 2, minDwell: 1 },
-  RE: { vmax: 160, dwell: 1, minDwell: 0.5 }
+  ICE: { vmax: 300, dwell: 2, minDwell: 1, turnaround: 15 },
+  IC: { vmax: 200, dwell: 2, minDwell: 1, turnaround: 15 },
+  RE: { vmax: 160, dwell: 1, minDwell: 0.5, turnaround: 5 }
 };
 
 // Fahrzeitzuschlag im Fahrplan. Damit können verspätete Züge Zeit aufholen. Modellannahme.
@@ -22,8 +24,15 @@ export function formatTime(minutes) {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
-export function idealSpeed(edge, type) {
-  return Math.min(edge.vmax, TRAIN_TYPES[type].vmax);
+// Höchstgeschwindigkeit eines Zuges an Position pos (km ab Einfahrt in Richtung dir).
+export function idealSpeed(edge, dir, pos, type) {
+  return Math.min(speedLimit(edge, dir, pos), TRAIN_TYPES[type].vmax);
+}
+
+// Reine Fahrzeit über den Abschnitt bei Höchstgeschwindigkeit, in Minuten.
+export function runMinutes(edge, type) {
+  const vmax = TRAIN_TYPES[type].vmax;
+  return edge.segments.reduce((sum, seg) => sum + ((seg.end - seg.start) / Math.min(seg.v, vmax)) * 60, 0);
 }
 
 // Laufweg und Fahrplan relativ zur Abfahrt am Startbahnhof.
@@ -41,7 +50,7 @@ export function buildService(network, line, reverse) {
   for (let i = 0; i < last; i++) {
     const leg = network.leg(nodes[i].station, nodes[i + 1].station);
     const edge = network.edges[leg.edge];
-    const run = (edge.km / idealSpeed(edge, line.type)) * 60 * (1 + RUNNING_RESERVE);
+    const run = runMinutes(edge, line.type) * (1 + RUNNING_RESERVE);
     legs.push(leg);
     arr.push(dep[i] + run);
     const dwell = nodes[i + 1].stop && i + 1 < last ? TRAIN_TYPES[line.type].dwell : 0;
@@ -54,11 +63,12 @@ export function buildService(network, line, reverse) {
 export function generateTrains(network, lines, day) {
   const trains = [];
   for (const line of lines) {
+    const byDir = [[], []];
     for (const dir of [0, 1]) {
       const service = buildService(network, line, dir === 1);
       const end = day * DAY + parseTime(line.last);
       for (let start = day * DAY + parseTime(line.first) + line.offset[dir]; start <= end; start += line.interval) {
-        trains.push({
+        byDir[dir].push({
           id: `${line.id}-${dir}-${day}-${formatTime(start)}`,
           line: line.id,
           type: line.type,
@@ -73,10 +83,29 @@ export function generateTrains(network, lines, day) {
           holdUntil: -Infinity,
           delay: 0, // Verspätung beim letzten Ereignis (Ankunft/Abfahrt)
           lostPrimary: 0,
-          lostSecondary: 0
+          lostSecondary: 0,
+          vehicleFrom: null // Zugfahrt, deren Fahrzeug diese Fahrt übernimmt (Umlauf)
         });
       }
     }
+    linkVehicles(byDir[0], byDir[1], line.type);
+    linkVehicles(byDir[1], byDir[0], line.type);
+    trains.push(...byDir[0], ...byDir[1]);
   }
   return trains.sort((x, y) => x.dep[0] - y.dep[0]);
+}
+
+// Umlaufbildung: Jede ankommende Fahrt übernimmt die früheste noch freie Gegenfahrt,
+// die mindestens die Wendezeit nach der Planankunft abfährt. Fahrten ohne Vorgänger
+// beginnen mit einem Fahrzeug aus der Abstellung. Keine Umläufe über Nacht.
+function linkVehicles(arriving, departing, type) {
+  const turnaround = TRAIN_TYPES[type].turnaround;
+  let k = 0;
+  for (const tr of arriving) {
+    const ready = tr.arr[tr.arr.length - 1] + turnaround;
+    while (k < departing.length && departing[k].dep[0] < ready) k++;
+    if (k === departing.length) break;
+    departing[k].vehicleFrom = tr;
+    k++;
+  }
 }

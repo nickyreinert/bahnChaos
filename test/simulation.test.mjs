@@ -6,13 +6,17 @@ import { Simulation, HEADWAY_MIN, DT } from '../js/simulation.js';
 import { createIncident } from '../js/incidents.js';
 import { computeMetrics } from '../js/metrics.js';
 
-// Kleines Testnetz: A – B – C in Nord-Süd-Richtung, je ~0,5° Breite (~67 km Luftlinie).
+// Kleines Testnetz: A – B – C, je 80 km mit 160 km/h.
 const stations = [
   { id: 'A', name: 'A', lat: 52.0, lon: 10.0, category: 1 },
   { id: 'B', name: 'B', lat: 51.5, lon: 10.0, category: 1 },
   { id: 'C', name: 'C', lat: 51.0, lon: 10.0, category: 1 }
 ];
-const routes = [{ a: 'A', b: 'B', vmax: 160 }, { a: 'B', b: 'C', vmax: 160 }];
+const routes = [{ a: 'A', b: 'B' }, { a: 'B', b: 'C' }];
+const geometry = [
+  { a: 'A', b: 'B', km: 80, profile: [[80, 160]], geometry: [[52.0, 10.0], [51.5, 10.0]] },
+  { a: 'B', b: 'C', km: 80, profile: [[80, 160]], geometry: [[51.5, 10.0], [51.0, 10.0]] }
+];
 const line = (id, type, first, extra = {}) => ({
   id, type, name: id, route: ['A', 'B', 'C'], interval: 1440, first, last: first, offset: [0, 1440], ...extra
 });
@@ -22,7 +26,7 @@ function finished(sim, lineId) {
 }
 
 function makeSim(lines, opts = {}) {
-  const network = buildNetwork(stations, routes);
+  const network = buildNetwork(stations, routes, geometry);
   const sim = new Simulation({ network, lines, start: 5 * 60, ...opts });
   // Fertige Züge für die Prüfungen festhalten.
   sim.lastDone = [];
@@ -67,6 +71,19 @@ test('Verspätung pflanzt sich als Folgeverspätung auf nachfolgenden Zug fort',
   assert.equal(follow.lostPrimary, 0);
 });
 
+test('Rückfahrt wartet auf verspätetes Fahrzeug der Hinfahrt (Umlauf)', () => {
+  // Hinfahrt 06:00, Ankunft C ca. 07:05, Rückfahrt 07:15 mit demselben Fahrzeug (RE-Wendezeit 5 min).
+  const sim = makeSim([line('X', 'RE', '06:00', { last: '08:00', offset: [0, 75] })]);
+  sim.run(6 * 60 + 1);
+  const out = sim.active.find((tr) => tr.line === 'X');
+  createIncident(sim, 'late', { train: out });
+  sim.run(14 * 60);
+  const back = sim.lastDone.find((tr) => tr.line === 'X' && tr !== out);
+  assert.equal(back.vehicleFrom, out);
+  assert.ok(back.lostSecondary > 0, `lostSecondary=${back.lostSecondary}`);
+  assert.equal(back.lostPrimary, 0);
+});
+
 test('Mindestzugfolgezeit wird eingehalten', () => {
   const sim = makeSim([line('X1', 'RE', '06:00'), line('X2', 'RE', '06:00')]);
   const entries = [];
@@ -83,7 +100,7 @@ test('Mindestzugfolgezeit wird eingehalten', () => {
 test('gleicher Seed ergibt identischen Lauf mit Zufallsstörungen', () => {
   const read = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'));
   const runOnce = () => {
-    const network = buildNetwork(read('stations.json'), read('routes.json'));
+    const network = buildNetwork(read('stations.json'), read('routes.json'), read('geometry.json'));
     const sim = new Simulation({ network, lines: read('timetable.json'), seed: 42, randomIncidentsPerHour: 4 });
     sim.run(14 * 60);
     return computeMetrics(sim);
@@ -93,7 +110,7 @@ test('gleicher Seed ergibt identischen Lauf mit Zufallsstörungen', () => {
 
 test('Referenznetz läuft ohne Störungen konfliktfrei', () => {
   const read = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'));
-  const network = buildNetwork(read('stations.json'), read('routes.json'));
+  const network = buildNetwork(read('stations.json'), read('routes.json'), read('geometry.json'));
   const sim = new Simulation({ network, lines: read('timetable.json') });
   sim.run(24 * 60);
   const m = computeMetrics(sim);

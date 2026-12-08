@@ -1,8 +1,5 @@
 // Netzgraph: Bahnhöfe (Knoten) und Streckenabschnitte (Kanten).
 
-// Luftlinie × Umwegfaktor ≈ Streckenlänge. Modellannahme, nicht gemessen.
-export const DETOUR_FACTOR = 1.2;
-
 const EARTH_RADIUS_KM = 6371;
 
 export function haversineKm(a, b) {
@@ -14,14 +11,30 @@ export function haversineKm(a, b) {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
 }
 
-// stations: [{id, name, lat, lon, category}], routes: [{a, b, vmax}]
-export function buildNetwork(stations, routes) {
+// stations: [{id, name, lat, lon, category}], routes: [{a, b}],
+// geometry: [{a, b, km, profile: [[km, vmax], …], geometry: [[lat, lon], …]}] (Richtung a → b)
+export function buildNetwork(stations, routes, geometry) {
   const stationById = new Map(stations.map((s) => [s.id, s]));
+  const geometryByPair = new Map(geometry.map((g) => [`${g.a}|${g.b}`, g]));
   const edges = routes.map((r, index) => {
-    const a = stationById.get(r.a);
-    const b = stationById.get(r.b);
-    if (!a || !b) throw new Error(`Unbekannter Bahnhof in Strecke ${r.a}–${r.b}`);
-    return { index, a: r.a, b: r.b, vmax: r.vmax, km: haversineKm(a, b) * DETOUR_FACTOR };
+    if (!stationById.has(r.a) || !stationById.has(r.b)) throw new Error(`Unbekannter Bahnhof in Strecke ${r.a}–${r.b}`);
+    const g = geometryByPair.get(`${r.a}|${r.b}`);
+    if (!g) throw new Error(`Keine Geometrie für Strecke ${r.a}–${r.b}`);
+    let start = 0;
+    const segments = g.profile.map(([km, v]) => {
+      const seg = { start, end: start + km, v };
+      start += km;
+      return seg;
+    });
+    // Kilometrierung der Stützpunkte, skaliert auf die Profillänge.
+    const raw = [0];
+    for (let i = 1; i < g.geometry.length; i++) {
+      const [lat1, lon1] = g.geometry[i - 1];
+      const [lat2, lon2] = g.geometry[i];
+      raw.push(raw[i - 1] + haversineKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }));
+    }
+    const scale = raw[raw.length - 1] > 0 ? start / raw[raw.length - 1] : 0;
+    return { index, a: r.a, b: r.b, km: start, segments, geometry: g.geometry, cum: raw.map((x) => x * scale) };
   });
   const edgeByPair = new Map();
   for (const e of edges) {
@@ -39,4 +52,25 @@ export function buildNetwork(stations, routes) {
       return leg;
     }
   };
+}
+
+// Zulässige Geschwindigkeit an Position pos (km ab Einfahrt in Fahrtrichtung dir).
+export function speedLimit(edge, dir, pos) {
+  const s = dir === 0 ? pos : edge.km - pos;
+  const { segments } = edge;
+  for (const seg of segments) if (s < seg.end) return seg.v;
+  return segments[segments.length - 1].v;
+}
+
+// [lat, lon] an Position pos (km ab Einfahrt in Fahrtrichtung dir).
+export function pointAt(edge, dir, pos) {
+  const s = Math.min(Math.max(dir === 0 ? pos : edge.km - pos, 0), edge.km);
+  const { cum, geometry } = edge;
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < s) i++;
+  const span = cum[i] - cum[i - 1];
+  const f = span > 0 ? (s - cum[i - 1]) / span : 0;
+  const [lat1, lon1] = geometry[i - 1];
+  const [lat2, lon2] = geometry[i];
+  return [lat1 + (lat2 - lat1) * f, lon1 + (lon2 - lon1) * f];
 }

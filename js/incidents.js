@@ -27,10 +27,8 @@ function pickType(rng) {
   return entries[entries.length - 1][0];
 }
 
-function edgeMidpoint(network, edge) {
-  const a = network.stationById.get(edge.a);
-  const b = network.stationById.get(edge.b);
-  return { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 };
+function edgeWithin(edge, center, radiusKm) {
+  return edge.geometry.some(([lat, lon]) => haversineKm(center, { lat, lon }) <= radiusKm);
 }
 
 // target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train } für Zugereignisse.
@@ -48,7 +46,7 @@ export function createIncident(sim, typeKey, target = {}) {
   } else if (def.target === 'area') {
     const center = target.lat !== undefined ? target : pick(rng, network.stations);
     for (const edge of network.edges) {
-      if (haversineKm(center, edgeMidpoint(network, edge)) <= def.radiusKm) {
+      if (edgeWithin(edge, center, def.radiusKm)) {
         const effect = rng() < def.blockShare ? { blocked: true } : def.effect;
         incident.edges.push({ edge: edge.index, effect });
       }

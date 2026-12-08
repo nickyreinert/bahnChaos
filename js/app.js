@@ -22,10 +22,10 @@ const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { minimumFractionDigits
 const pct = (x) => `${fmt(x * 100, 1)} %`;
 
 async function main() {
-  const [stations, routes, lines, germany] = await Promise.all(
-    ['stations', 'routes', 'timetable', 'germany'].map((name) => loadJson(`data/${name}.json`))
+  const [stations, routes, geometry, lines, germany] = await Promise.all(
+    ['stations', 'routes', 'geometry', 'timetable', 'germany'].map((name) => loadJson(`data/${name}.json`))
   );
-  const network = buildNetwork(stations, routes);
+  const network = buildNetwork(stations, routes, geometry);
   const view = createMap($('map'), { germany, network });
   const lineName = new Map(lines.map((l) => [l.id, l.name]));
 

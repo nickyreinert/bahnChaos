@@ -4,6 +4,7 @@
 // 1. Ein Abschnitt darf je Richtung erst HEADWAY_MIN nach dem vorigen Zug befahren werden.
 // 2. Auf einem Abschnitt gibt es kein Überholen: Ein Zug hält GAP_KM Abstand zum vorausfahrenden.
 // 3. Kein Zug fährt vor seiner Planabfahrt ab.
+// 4. Eine Fahrt beginnt erst, wenn ihr Fahrzeug aus der Vorfahrt angekommen und gewendet ist (Umlauf).
 // Wartet ein Zug wegen einer Störung, zählt das als Primärverspätung.
 // Wartet er wegen eines anderen Zuges, zählt das als Folgeverspätung.
 import { generateTrains, idealSpeed, TRAIN_TYPES, DAY } from './trains.js';
@@ -82,6 +83,10 @@ export class Simulation {
         this.lose(tr, DT, 0);
         continue;
       }
+      if (tr.i === 0 && !vehicleReady(tr, t)) {
+        this.lose(tr, 0, DT);
+        continue;
+      }
       const leg = tr.legs[tr.i];
       const es = this.edgeState[leg.edge];
       const blocker = this.entryBlocker(es, leg.dir, t);
@@ -102,10 +107,10 @@ export class Simulation {
     for (let e = 0; e < edges.length; e++) {
       const edge = edges[e];
       const es = this.edgeState[e];
-      for (const queue of es.queues) {
+      for (let dir = 0; dir < 2; dir++) {
         let leaderPos = Infinity;
-        for (const tr of queue) {
-          const vIdeal = idealSpeed(edge, tr.type);
+        for (const tr of es.queues[dir]) {
+          const vIdeal = idealSpeed(edge, dir, tr.pos, tr.type);
           const v = es.blocked || tr.holdUntil > t ? 0 : vIdeal * es.speedFactor;
           const ideal = (vIdeal * DT) / 60;
           const free = (v * DT) / 60;
@@ -133,6 +138,7 @@ export class Simulation {
     }
     if (tr.i === tr.nodes.length - 1) {
       tr.state = 'done';
+      tr.arrivedAt = time;
       this.stats.completed += 1;
       return;
     }
@@ -164,6 +170,14 @@ export const PUNCTUAL_LIMIT = 6;
 function pushHistory(history, time, delay) {
   history.push({ t: time, delay });
   while (history.length && history[0].t < time - HISTORY_WINDOW) history.shift();
+}
+
+// Fahrzeug der Vorfahrt angekommen und Wendezeit abgelaufen. Fällt die Vorfahrt aus,
+// steht ein Ersatzfahrzeug bereit (Modellannahme).
+function vehicleReady(tr, t) {
+  const prev = tr.vehicleFrom;
+  if (!prev || prev.state === 'cancelled') return true;
+  return prev.state === 'done' && t >= prev.arrivedAt + TRAIN_TYPES[tr.type].turnaround;
 }
 
 // Aktuelle Verspätung: letzter Messwert oder, falls größer, Überschreitung der nächsten Planzeit.

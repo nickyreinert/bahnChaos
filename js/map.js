@@ -1,5 +1,6 @@
 // Darstellung mit Leaflet (global L aus assets/vendor/leaflet). Liest den Simulationszustand, ändert ihn nicht.
 import { liveDelay } from './simulation.js';
+import { pointAt } from './network.js';
 import { delayLevel } from './metrics.js';
 
 export const LEVEL_COLORS = {
@@ -21,14 +22,14 @@ export function createMap(element, { germany, network }) {
   }).addTo(map);
   map.fitBounds(outline.getBounds());
   map.attributionControl.setPrefix(false);
-  map.attributionControl.addAttribution('Bahnhöfe: Deutsche Bahn (CC BY 4.0) · Grenzen: Natural Earth · <a href="https://leafletjs.com">Leaflet</a>');
+  map.attributionControl.addAttribution('Bahnhöfe: Deutsche Bahn (CC BY 4.0) · Strecken: DB Netz AG, Geo-Streckennetz 2019 (CC BY 4.0) · Grenzen: Natural Earth · <a href="https://leafletjs.com">Leaflet</a>');
 
   const latLng = (id) => {
     const s = network.stationById.get(id);
     return [s.lat, s.lon];
   };
   const edgeLines = network.edges.map((e) =>
-    L.polyline([latLng(e.a), latLng(e.b)], { color: LEVEL_COLORS.grey, weight: 3, opacity: 0.9, interactive: false }).addTo(map)
+    L.polyline(e.geometry, { color: LEVEL_COLORS.grey, weight: 3, opacity: 0.9, interactive: false }).addTo(map)
   );
   const stationMarkers = new Map(network.stations.map((s) => [
     s.id,
@@ -59,11 +60,7 @@ export function createMap(element, { germany, network }) {
   function trainLatLng(tr) {
     if (tr.state !== 'run') return latLng(tr.nodes[tr.i].station);
     const leg = tr.legs[tr.i];
-    const edge = network.edges[leg.edge];
-    const from = latLng(leg.dir === 0 ? edge.a : edge.b);
-    const to = latLng(leg.dir === 0 ? edge.b : edge.a);
-    const f = Math.min(1, tr.pos / edge.km);
-    return [from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f];
+    return pointAt(network.edges[leg.edge], leg.dir, tr.pos);
   }
 
   return {
@@ -95,10 +92,13 @@ export function createMap(element, { germany, network }) {
       let best = null;
       let bestDist = PICK_RADIUS_PX;
       network.edges.forEach((e, i) => {
-        const d = L.LineUtil.pointToSegmentDistance(p, map.latLngToLayerPoint(latLng(e.a)), map.latLngToLayerPoint(latLng(e.b)));
-        if (d < bestDist) {
-          bestDist = d;
-          best = i;
+        const pts = e.geometry.map((g) => map.latLngToLayerPoint(g));
+        for (let k = 1; k < pts.length; k++) {
+          const d = L.LineUtil.pointToSegmentDistance(p, pts[k - 1], pts[k]);
+          if (d < bestDist) {
+            bestDist = d;
+            best = i;
+          }
         }
       });
       return best;

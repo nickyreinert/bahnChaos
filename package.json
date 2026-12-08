@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build:data": "node tools/build-data.mjs",
+    "build:geometry": "node tools/build-geometry.mjs",
     "build:timetable": "node tools/optimize-offsets.mjs",
     "test": "node --test",
     "serve": "python3 -m http.server 8000"
@@ -12,6 +13,7 @@
   "devDependencies": {
     "db-stations": "5.0.2",
     "leaflet": "1.9.4",
+    "shapefile": "^0.6.6",
     "topojson-client": "3.1.0",
     "world-atlas": "2.0.2"
   }

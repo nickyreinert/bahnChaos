@@ -7,7 +7,7 @@ import { Simulation } from '../js/simulation.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const read = (f) => JSON.parse(readFileSync(`${root}data/${f}`, 'utf8'));
-const network = buildNetwork(read('stations.json'), read('routes.json'));
+const network = buildNetwork(read('stations.json'), read('routes.json'), read('geometry.json'));
 const lines = read('timetable.json');
 
 const STEP = 5; // Minuten-Raster der Kandidaten
