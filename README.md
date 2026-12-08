@@ -13,6 +13,10 @@ python3 -m http.server 8000
 
 Keine Build-Schritte, keine externen Server zur Laufzeit. Leaflet liegt in `assets/vendor/`.
 
+### GitHub Pages
+
+`.github/workflows/pages.yml` führt bei jedem Push auf den Standard-Branch die Tests aus und veröffentlicht `index.html`, `css/`, `js/`, `assets/` und `data/*.json` (ca. 450 KB). Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub Actions*.
+
 ## Bedienung
 
 - **Pause / Tempo**: 1 Simulationsminute bis 4 Stunden pro Sekunde.
