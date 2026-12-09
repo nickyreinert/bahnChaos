@@ -15,7 +15,8 @@ const LINE_PLANS = [
 ];
 const SCENARIOS_KEY = 'bahnchaos.scenarios';
 const START = 5 * 60; // Simulationsbeginn Tag 1, 05:00
-const SCRUB_RANGE = 120; // Zeitleiste in Pause: so viele Minuten vor und zurück um die aktuelle Zeit
+const SCRUB_RANGE = 8 * 60; // Zeitleiste in Pause: so viele Minuten vor und zurück um die aktuelle Zeit
+const FRAME_STEP = 5; // Abstand der aufgezeichneten Kartenbilder in Simulationsminuten
 const STATUS_INTERVAL_MS = 500; // Farben, Kennzahlen und Lagebild seltener als Zugpositionen aktualisieren
 const MAX_FRAME_S = 0.25; // verhindert Zeitsprünge nach inaktivem Tab
 const RECOVERED_SHOWN = 30; // erholte Störungen im Lagebild
@@ -70,6 +71,12 @@ async function main() {
   let editMode = false;
   let selected = null; // im Lagebild gewählte Störung (id)
   let scrubbing = false;
+  // Kartenbilder für das Zurückspulen ohne Neuberechnung: Zeit → { status, metrics, trains }, nur im Bereich
+  // ±SCRUB_RANGE um die aktuelle Zeit. Gültig für Konfiguration, Seed, Rate und manuelle Störungen, unter denen
+  // sie entstanden; bei Änderungen verworfen.
+  const frames = new Map();
+  let preview = null; // während des Ziehens an der Zeitleiste gezeigtes Kartenbild
+  let dragFrom = null; // Simulationszeit beim Beginn des Ziehens
   let carry = 0;
   let lastFrame = performance.now();
   let lastRefresh = 0;
@@ -82,7 +89,8 @@ async function main() {
     const { network, trips } = built;
     stops = new Set(trips.flatMap((t) => t.nodes.filter((n) => n.stop).map((n) => n.station)));
     sim = new Simulation({ ...built, seed: settings.seed, randomIncidentsPerHour: settings.rate, manual: manualLog });
-    sim.run(until);
+    sim.run(until - SCRUB_RANGE);
+    advance(until);
     view.setNetwork(network);
     const same = previous && sim.incidents[selected - 1];
     if (!same || same.type !== previous.type || same.start !== previous.start) selected = null;
@@ -93,9 +101,38 @@ async function main() {
 
   function seek(to) {
     const target = Math.max(START, to);
-    if (target >= sim.t) sim.run(target);
+    if (target >= sim.t) advance(target);
     else rebuild(target);
     refresh();
+  }
+
+  // Simulation bis to rechnen und dabei Kartenbilder aufzeichnen.
+  function advance(to) {
+    while (sim.t < to) {
+      sim.step();
+      if (sim.t % FRAME_STEP === 0 && !frames.has(sim.t)) record();
+    }
+  }
+
+  function record() {
+    const status = computeStatus(sim);
+    frames.set(sim.t, {
+      t: sim.t,
+      edges: status.edges,
+      stations: built.network.stations.map((s) => status.stations.get(s.id)),
+      metrics: computeMetrics(sim, status),
+      trains: view.trainFrame(sim)
+    });
+    for (const t of frames.keys()) if (Math.abs(t - sim.t) > SCRUB_RANGE + FRAME_STEP) frames.delete(t);
+  }
+
+  // Aufgezeichnetes Kartenbild zeigen (ohne Hervorhebung einer Störung; das Lagebild bleibt beim aktuellen Stand).
+  function showFrame(frame) {
+    preview = frame;
+    const stations = new Map(built.network.stations.map((s, i) => [s.id, frame.stations[i]]));
+    view.setStatus({ edges: frame.edges, stations }, stops);
+    view.drawTrainFrame(frame.trains);
+    showMetrics(frame.metrics);
   }
 
   function lineLabel(lineId) {
@@ -126,6 +163,15 @@ async function main() {
     // Zeitleiste relativ zur aktuellen Zeit, Mitte = jetzt; nur in Pause bedienbar.
     timeline.disabled = running;
     if (!scrubbing) timeline.value = '0';
+    showMetrics(m);
+    $('manual-count').textContent = manualLog.length
+      ? `${manualLog.length} manuelle Störung${manualLog.length > 1 ? 'en' : ''} aufgezeichnet`
+      : 'Keine manuellen Störungen';
+    $('compare-manual-label').textContent = `manuelle Störungen einbeziehen (${manualLog.length})`;
+    renderFeed();
+  }
+
+  function showMetrics(m) {
     $('kpi-active').textContent = fmt(m.activeTrains);
     $('kpi-delayed').textContent = fmt(m.delayedTrains);
     $('kpi-avg').textContent = `${fmt(m.avgDelay, 1)} min`;
@@ -138,11 +184,6 @@ async function main() {
     $('m-share').textContent = pct(m.secondaryShare);
     $('m-lost').textContent = `${fmt(m.lostPrimary)} / ${fmt(m.lostSecondary)}`;
     $('m-recovery').textContent = m.recovery === null ? '–' : `≥ ${fmt(m.recovery)} min`;
-    $('manual-count').textContent = manualLog.length
-      ? `${manualLog.length} manuelle Störung${manualLog.length > 1 ? 'en' : ''} aufgezeichnet`
-      : 'Keine manuellen Störungen';
-    $('compare-manual-label').textContent = `manuelle Störungen einbeziehen (${manualLog.length})`;
-    renderFeed();
   }
 
   function renderFeed() {
@@ -186,16 +227,19 @@ async function main() {
     lastFrame = now;
     if (running && !scrubbing) {
       carry += elapsed * settings.speed;
-      while (carry >= DT) {
-        sim.step();
-        carry -= DT;
+      const steps = Math.floor(carry / DT);
+      carry -= steps * DT;
+      advance(sim.t + steps * DT);
+    }
+    if (preview) {
+      view.drawTrainFrame(preview.trains);
+    } else {
+      if (now - lastRefresh > STATUS_INTERVAL_MS) {
+        refresh();
+        lastRefresh = now;
       }
+      view.drawTrains(sim, selected);
     }
-    if (now - lastRefresh > STATUS_INTERVAL_MS) {
-      refresh();
-      lastRefresh = now;
-    }
-    view.drawTrains(sim, selected);
     requestAnimationFrame(frame);
   }
 
@@ -215,13 +259,42 @@ async function main() {
   timeline.min = String(-SCRUB_RANGE);
   timeline.max = String(SCRUB_RANGE);
   timeline.addEventListener('pointerdown', () => { scrubbing = true; });
+  // Ziehen wirkt sofort: vorwärts wird gerechnet, rückwärts ein aufgezeichnetes Kartenbild gezeigt.
+  // Beim Loslassen wird rückwärts neu aufgebaut (dauert, siehe rebuild); Weiter spielt ab dort.
+  const dragTarget = () => Math.max(START, dragFrom + Number(timeline.value));
+  const dayTime = (t) => `Tag ${Math.floor(t / DAY) + 1} · ${formatTime(t)}`;
   timeline.addEventListener('input', () => {
     scrubbing = true;
-    $('clock').textContent = `→ ${formatTime(Math.max(START, sim.t + Number(timeline.value)))}`;
+    if (dragFrom === null) dragFrom = sim.t;
+    const target = dragTarget();
+    if (target >= sim.t) {
+      preview = null;
+      advance(target);
+      refresh();
+    } else {
+      const frame = frames.get(Math.floor(target / FRAME_STEP) * FRAME_STEP);
+      if (frame) showFrame(frame);
+    }
+    $('clock').textContent = `→ ${dayTime(target)}`;
   });
   timeline.addEventListener('change', () => {
-    scrubbing = false;
-    seek(sim.t + Number(timeline.value));
+    const target = dragTarget();
+    dragFrom = null;
+    if (target >= sim.t) {
+      scrubbing = false;
+      preview = null;
+      seek(target);
+      return;
+    }
+    banner('Spule zurück …');
+    // Erst zeichnen lassen, dann rechnen (blockiert bis zum Neuaufbau).
+    requestAnimationFrame(() => setTimeout(() => {
+      rebuild(target);
+      scrubbing = false;
+      preview = null;
+      banner(null);
+      refresh();
+    }));
   });
 
   // --- Reiter ---
@@ -244,6 +317,7 @@ async function main() {
   $('rate').addEventListener('input', (e) => {
     settings.rate = Number(e.target.value);
     sim.randomIncidentsPerHour = settings.rate;
+    frames.clear(); // Zurückspulen rechnet den ganzen Tag mit der neuen Rate
     showRate();
     save();
   });
@@ -259,6 +333,7 @@ async function main() {
   // verbraucht dann dieselben Zufallszahlen und bleibt deckungsgleich.
   function fire(type, target) {
     manualLog.push({ t: sim.t, type, target });
+    for (const t of frames.keys()) if (t > sim.t) frames.delete(t);
     const inc = sim.trigger(type, target);
     if (inc) {
       hint(`Ausgelöst: ${incidentTitle(inc)}`);
@@ -276,6 +351,7 @@ async function main() {
   });
   $('btn-clear-manual').addEventListener('click', () => {
     manualLog = [];
+    frames.clear();
     rebuild(sim.t);
   });
 
@@ -432,6 +508,7 @@ async function main() {
     settings.config = { ...settings.config, ...patch };
     settings.scenario = CUSTOM;
     save();
+    frames.clear();
     rebuild(sim.t);
   }
   for (const [key, s] of Object.entries(sliders)) {
@@ -446,6 +523,7 @@ async function main() {
     settings.scenario = scenarioSelect.value;
     settings.config = { ...DEFAULT_CONFIG, ...configFor(settings.scenario) };
     save();
+    frames.clear();
     rebuild(sim.t);
   });
   function setEdit(on) {
@@ -544,6 +622,7 @@ async function main() {
     $('seed').value = String(settings.seed);
     save();
     manualLog = [];
+    frames.clear();
     rebuild(START);
   });
 

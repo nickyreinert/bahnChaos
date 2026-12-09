@@ -108,6 +108,25 @@ export function createMap(element, { germany, network }) {
   });
   resize();
 
+  function clearTrains() {
+    const size = map.getSize();
+    // Die Ebene verschiebt sich mit der Karte; Ausgleich, damit Containerkoordinaten gelten.
+    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+    ctx.clearRect(0, 0, size.x, size.y);
+  }
+
+  function drawTrain(latlng, re, fill, grow, ring) {
+    const p = map.latLngToContainerPoint(latlng);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, (re ? 2.5 : 3.5) + grow, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (!ring) return;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = re ? '#0b1118' : '#ffffff';
+    ctx.stroke();
+  }
+
   function trainLatLng(tr) {
     if (tr.state !== 'run') return latLng(tr.nodes[tr.i].station);
     const leg = tr.legs[tr.i];
@@ -179,23 +198,29 @@ export function createMap(element, { germany, network }) {
 
     // highlight: id einer Störung; dann nur Züge mit Verspätung aus dieser Störung farbig (nach ihrem Anteil).
     drawTrains(sim, highlight = null) {
-      const size = map.getSize();
-      // Die Ebene verschiebt sich mit der Karte; Ausgleich, damit Containerkoordinaten gelten.
-      L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
-      ctx.clearRect(0, 0, size.x, size.y);
+      clearTrains();
       for (const tr of sim.active) {
-        const p = map.latLngToContainerPoint(trainLatLng(tr));
         const share = highlight ? tr.causes.get(highlight) ?? 0 : null;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, (tr.type === 'RE' ? 2.5 : 3.5) + (share >= 1 ? 1 : 0), 0, Math.PI * 2);
-        ctx.fillStyle = highlight
+        const fill = highlight
           ? (share >= 1 ? LEVEL_COLORS[delayLevel(share)] : LEVEL_COLORS.dim)
           : LEVEL_COLORS[delayLevel(liveDelay(tr, sim.t))];
-        ctx.fill();
-        if (highlight && share < 1) continue; // nicht betroffene Züge ohne Rand, damit die Ausbreitung hervortritt
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = tr.type === 'RE' ? '#0b1118' : '#ffffff';
-        ctx.stroke();
+        // Nicht betroffene Züge ohne Rand, damit die Ausbreitung hervortritt.
+        drawTrain(trainLatLng(tr), tr.type === 'RE', fill, share >= 1 ? 1 : 0, !highlight || share >= 1);
+      }
+    },
+
+    // Zugpositionen und -farben (ohne Hervorhebung) kompakt für die Aufzeichnung: je Zug lat, lon, RE (0/1),
+    // Verspätung in min.
+    trainFrame(sim) {
+      const frame = new Float32Array(sim.active.length * 4);
+      sim.active.forEach((tr, i) => frame.set([...trainLatLng(tr), tr.type === 'RE' ? 1 : 0, liveDelay(tr, sim.t)], i * 4));
+      return frame;
+    },
+
+    drawTrainFrame(frame) {
+      clearTrains();
+      for (let i = 0; i < frame.length; i += 4) {
+        drawTrain([frame[i], frame[i + 1]], frame[i + 2] === 1, LEVEL_COLORS[delayLevel(frame[i + 3])], 0, true);
       }
     },
 
