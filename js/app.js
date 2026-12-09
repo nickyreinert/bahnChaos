@@ -641,6 +641,7 @@ async function main() {
   });
 
   view.map.on('click', (e) => {
+    if (view.dismissedClick()) return;
     if (editMode) {
       const station = view.nearestStation(e.latlng);
       if (station) {

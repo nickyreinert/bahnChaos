@@ -82,6 +82,17 @@ export function createMap(element, { germany, network }) {
   L.DomEvent.disableClickPropagation(sheet);
   L.DomEvent.disableScrollPropagation(sheet);
   map.on('popupopen', () => { sheet.hidden = true; });
+  // Klick außerhalb von Popup und Leiste schließt beide; dieser Klick öffnet kein neues Popup (dismissed).
+  // Verschieben der Karte zählt nicht als Klick.
+  let dismissed = false;
+  document.addEventListener('click', (e) => {
+    const popup = map.getContainer().querySelector('.leaflet-popup');
+    dismissed = Boolean(popup || !sheet.hidden) && !map.dragging.moved()
+      && !popup?.contains(e.target) && !sheet.contains(e.target);
+    if (!dismissed) return;
+    map.closePopup();
+    sheet.hidden = true;
+  }, true);
 
   map.on('zoomend', () => {
     for (const s of network.stations) stationMarkers.get(s.id)?.setRadius(stationRadius(s.category, map.getZoom())).setStyle({ weight: 1.5 * zoomScale(map.getZoom()) });
@@ -146,6 +157,11 @@ export function createMap(element, { germany, network }) {
     // content: HTML-Text oder DOM-Element. Popups öffnen zentriert nach oben, und die Karte lässt sich wegen der
     // Begrenzung auf Deutschland nicht beliebig verschieben. Reicht der Platz über oder neben dem Punkt nicht (kleine
     // Bildschirme, Klick nahe am Rand), erscheint der Inhalt stattdessen als Leiste am unteren Kartenrand.
+    // true, wenn der laufende Klick ein offenes Popup oder die Leiste geschlossen hat.
+    dismissedClick() {
+      return dismissed;
+    },
+
     popup(latlng, content) {
       const point = map.latLngToContainerPoint(latlng);
       const space = point.y - POPUP_CHROME_PX;
