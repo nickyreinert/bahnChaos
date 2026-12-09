@@ -9,6 +9,9 @@ import { COMPARE_METRICS } from './compare.js';
 import { lineChart, rangeChart, legend, SERIES_COLORS } from './charts.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
+const INTRO_KEY = 'bahnchaos.intro'; // gesetzt, sobald der Einstieg einmal geschlossen wurde
+const SHARE_DOMAIN = 'bahnchaos.nickyreinert.de'; // Verweis im heruntergeladenen Bild
+const SHOT_LIBRARY = 'assets/vendor/html2canvas/html2canvas.min.js'; // erst beim ersten Bild geladen (rund 200 kB)
 // Fahrplan je Linie: Fahrplandaten, Ausdünnung (Anteil der Fahrten) oder fester Takt (Minuten).
 const LINE_PLANS = [
   ['plan', 'Fahrplan'], ['share:0.75', '75 %'], ['share:0.5', '50 %'], ['share:0.25', '25 %'],
@@ -53,7 +56,7 @@ async function main() {
   $('data-source').textContent = `Fahrplan: ${timetable.source}, Stichtag ${new Date(timetable.date).toLocaleDateString('de-DE')}. Strecken: DB Netz AG, Geo-Streckennetz 2019.`;
 
   const settings = {
-    speed: 5, rate: DEFAULT_RATE, seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
+    speed: 5, rate: DEFAULT_RATE, chartStep: 'auto', seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
   };
   settings.config = { ...DEFAULT_CONFIG, ...settings.config };
@@ -161,14 +164,23 @@ async function main() {
   // Diagramme im Lagebild; neu gezeichnet nur bei neuen Messpunkten oder anderer Markierung und nicht unter dem Zeiger.
   const PUNCTUALITY_WINDOW = 60;
   const PUNCTUALITY_DAY = DAY; // gleitender Tageswert: zeigt, ob sich die Lage über mehrere Tage einpendelt
-  function renderHistory() {
+  // Zeitliche Auflösung der Diagramme in Minuten; automatisch gröber, je länger der Verlauf (weniger zu zeichnen).
+  const autoChartStep = (span) => (span <= DAY ? 5 : span <= 2 * DAY ? 15 : span <= 4 * DAY ? 30 : 60);
+  // force: auch zeichnen, wenn der Zeiger über den Diagrammen ist (Änderung der Auflösung).
+  function renderHistory(force = false) {
     const box = $('history');
     const marker = preview ? preview.t : sim.t;
-    const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}`;
-    if (!box.open || key === historyKey || box.matches(':hover')) return;
+    const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}|${settings.chartStep}`;
+    if (!box.open || (!force && (key === historyKey || box.matches(':hover')))) return;
     historyKey = key;
-    const x = samples.map((s) => s.t);
-    const span = x.length ? x[x.length - 1] - x[0] : 0;
+    const span = samples.length ? samples[samples.length - 1].t - samples[0].t : 0;
+    const resolution = settings.chartStep === 'auto' ? autoChartStep(span) : Number(settings.chartStep);
+    $('chart-step').options[0].text = `automatisch (${autoChartStep(span)} min)`;
+    // Gezeichnete Messpunkte: jeder resolution-te Zeitpunkt und der letzte. Werte über Zeitfenster werden vorher
+    // aus allen Messpunkten berechnet.
+    const keep = samples.flatMap((s, i) => ((s.t - samples[0].t) % resolution === 0 || i === samples.length - 1 ? [i] : []));
+    const pick = (values) => keep.map((i) => values[i]);
+    const x = pick(samples.map((s) => s.t));
     const step = span > 3 * DAY ? DAY : span > 1.5 * DAY ? DAY / 2 : span > 16 * 60 ? 360 : span > 8 * 60 ? 240 : 120;
     const xTicks = [];
     for (let v = Math.ceil(START / step) * step; v <= (x[x.length - 1] ?? START); v += step) xTicks.push(v);
@@ -181,8 +193,8 @@ async function main() {
       const n = s.arrivals - from.arrivals;
       return n ? (s.punctual - from.punctual) / n : NaN;
     });
-    const punctuality = punctualityOver(PUNCTUALITY_WINDOW);
-    const punctualityDay = punctualityOver(PUNCTUALITY_DAY);
+    const punctuality = pick(punctualityOver(PUNCTUALITY_WINDOW));
+    const punctualityDay = pick(punctualityOver(PUNCTUALITY_DAY));
     const last = samples[samples.length - 1];
     const now = (v, f) => (v === undefined || !Number.isFinite(v) ? '' : ` · jetzt ${f(v)}`);
     lineChart($('chart-punctuality'), {
@@ -197,22 +209,22 @@ async function main() {
     });
     lineChart($('chart-delay'), {
       ...common, title: `Ø Verspätung der Züge im Netz${now(last?.avgDelay, (v) => `${fmt(v, 1)} min`)}`,
-      series: [{ name: 'Ø Verspätung', color: SERIES_COLORS[0], values: samples.map((s) => s.avgDelay) }],
+      series: [{ name: 'Ø Verspätung', color: SERIES_COLORS[0], values: pick(samples.map((s) => s.avgDelay)) }],
       yFormat: (v) => `${fmt(v, 1)}`
     });
     lineChart($('chart-incidents'), {
       ...common, title: 'Störungen (Anzahl)',
       series: [
-        { name: 'aktiv', color: SERIES_COLORS[0], values: samples.map((s) => s.active) },
-        { name: 'wirken nach', color: SERIES_COLORS[1], values: samples.map((s) => s.recovering) }
+        { name: 'aktiv', color: SERIES_COLORS[0], values: pick(samples.map((s) => s.active)) },
+        { name: 'wirken nach', color: SERIES_COLORS[1], values: pick(samples.map((s) => s.recovering)) }
       ],
       yFormat: (v) => fmt(v)
     });
     lineChart($('chart-network'), {
       ...common, title: 'Strecke betroffen (km)',
       series: [
-        { name: 'gesperrt', color: SERIES_COLORS[0], values: samples.map((s) => s.blockedKm) },
-        { name: 'eingeschränkt', color: SERIES_COLORS[1], values: samples.map((s) => s.restrictedKm) }
+        { name: 'gesperrt', color: SERIES_COLORS[0], values: pick(samples.map((s) => s.blockedKm)) },
+        { name: 'eingeschränkt', color: SERIES_COLORS[1], values: pick(samples.map((s) => s.restrictedKm)) }
       ],
       yFormat: (v) => fmt(v)
     });
@@ -263,9 +275,11 @@ async function main() {
     const status = computeStatus(sim);
     const m = computeMetrics(sim, status);
     view.setStatus(inc ? computeIncidentStatus(sim, inc) : status, stops);
-    // Erreichtes Tempo anzeigen, wenn der Rechner das eingestellte nicht schafft.
-    const slow = running && pace.speed !== null && pace.speed < 0.9 * settings.speed;
-    $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}${slow ? ` · ${speedLabel(pace.speed)}` : ''}`;
+    // Erreichtes Tempo anzeigen, wenn der Rechner das eingestellte nicht schafft (ab 1 h/s; darunter nur beim Laden).
+    const slow = running && settings.speed >= 60 && pace.speed !== null && pace.speed < 0.9 * settings.speed;
+    $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}`;
+    $('pace').hidden = !slow;
+    if (slow) $('pace').textContent = `erreicht: ${speedLabel(pace.speed)}`;
     const timeline = $('timeline');
     // Zeitleiste relativ zur aktuellen Zeit, Mitte = jetzt; nur in Pause bedienbar.
     timeline.disabled = running;
@@ -334,6 +348,12 @@ async function main() {
     select(null);
   });
   $('feed-list').addEventListener('toggle', renderFeed);
+  $('chart-step').value = String(settings.chartStep);
+  $('chart-step').addEventListener('change', (e) => {
+    settings.chartStep = e.target.value;
+    save();
+    renderHistory(true);
+  });
 
   function frame(now) {
     const elapsed = Math.min((now - lastFrame) / 1000, MAX_FRAME_S);
@@ -823,6 +843,75 @@ async function main() {
       }));
       return box;
     }));
+  }
+
+  // --- Bild zum Teilen ---
+  // Sichtbarer Bildschirm als PNG, darunter eine Leiste mit Domain und Simulationszeit.
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+  }
+  $('btn-shot').addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      if (!globalThis.html2canvas) await loadScript(SHOT_LIBRARY);
+      const scale = window.devicePixelRatio || 1;
+      const style = getComputedStyle(document.documentElement);
+      const shot = await globalThis.html2canvas(document.body, {
+        backgroundColor: style.getPropertyValue('--bg').trim(), logging: false, scale,
+        x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight,
+        // html2canvas zeichnet Schieberegler als Textfeld und Aufklapper als nummerierte Liste: im Abbild ersetzen.
+        onclone: (doc) => {
+          for (const input of doc.querySelectorAll('input[type="range"]')) {
+            const share = (Number(input.value) - Number(input.min || 0)) / ((Number(input.max || 100) - Number(input.min || 0)) || 1);
+            const bar = doc.createElement('div');
+            bar.id = input.id; // Layoutregeln (z. B. Zeitleiste über zwei Spalten) bleiben erhalten
+            bar.style.cssText = `height:6px;border-radius:3px;align-self:center;margin:8px 0;width:${input.offsetWidth}px;`
+              + `background:linear-gradient(to right, ${style.getPropertyValue('--accent')} ${share * 100}%, ${style.getPropertyValue('--line')} ${share * 100}%);`;
+            input.replaceWith(bar);
+          }
+          for (const summary of doc.querySelectorAll('summary')) summary.style.listStyle = 'none';
+        }
+      });
+      const bar = Math.round(32 * scale);
+      const out = document.createElement('canvas');
+      out.width = shot.width;
+      out.height = shot.height + bar;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = style.getPropertyValue('--panel').trim();
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(shot, 0, 0);
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold ${14 * scale}px system-ui, sans-serif`;
+      ctx.fillStyle = style.getPropertyValue('--accent').trim();
+      ctx.fillText(SHARE_DOMAIN, 12 * scale, shot.height + bar / 2);
+      ctx.font = `${13 * scale}px system-ui, sans-serif`;
+      ctx.fillStyle = style.getPropertyValue('--muted').trim();
+      ctx.textAlign = 'right';
+      ctx.fillText(`Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)} · ${fmt(settings.rate, 1)} Störungen/h`, out.width - 12 * scale, shot.height + bar / 2);
+      const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `bahnchaos-tag${Math.floor(sim.t / DAY) + 1}-${formatTime(sim.t).replace(':', '')}.png`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (err) {
+      hint(`Bild fehlgeschlagen: ${err.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // --- Einstieg beim ersten Aufruf ---
+  if (!localStorage.getItem(INTRO_KEY)) {
+    $('intro').addEventListener('close', () => localStorage.setItem(INTRO_KEY, '1'));
+    $('intro').showModal();
   }
 
   // --- Lauf ---
