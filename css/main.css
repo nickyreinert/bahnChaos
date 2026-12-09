@@ -67,6 +67,7 @@ body {
 
 .transport-buttons { display: flex; gap: 0.4rem; }
 #timeline { grid-column: 1 / span 2; width: 100%; margin: 0; accent-color: var(--accent); }
+#timeline:disabled { opacity: 0.35; }
 
 .kpis {
   display: flex;

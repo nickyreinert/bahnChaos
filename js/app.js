@@ -15,6 +15,7 @@ const LINE_PLANS = [
 ];
 const SCENARIOS_KEY = 'bahnchaos.scenarios';
 const START = 5 * 60; // Simulationsbeginn Tag 1, 05:00
+const SCRUB_RANGE = 120; // Zeitleiste in Pause: so viele Minuten vor und zurück um die aktuelle Zeit
 const STATUS_INTERVAL_MS = 500; // Farben, Kennzahlen und Lagebild seltener als Zugpositionen aktualisieren
 const MAX_FRAME_S = 0.25; // verhindert Zeitsprünge nach inaktivem Tab
 const RECOVERED_SHOWN = 30; // erholte Störungen im Lagebild
@@ -65,7 +66,6 @@ async function main() {
   let manualLog = [];
   let stops = new Set();
   let sim;
-  let maxT = START; // weiteste erreichte Zeit (Ende der Zeitleiste)
   let running = true;
   let editMode = false;
   let selected = null; // im Lagebild gewählte Störung (id)
@@ -92,7 +92,7 @@ async function main() {
   }
 
   function seek(to) {
-    const target = Math.max(START, Math.min(to, maxT));
+    const target = Math.max(START, to);
     if (target >= sim.t) sim.run(target);
     else rebuild(target);
     refresh();
@@ -123,9 +123,9 @@ async function main() {
     view.setStatus(inc ? computeIncidentStatus(sim, inc) : status, stops);
     $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}`;
     const timeline = $('timeline');
-    timeline.min = String(START);
-    timeline.max = String(Math.max(maxT, START + DT));
-    if (!scrubbing) timeline.value = String(sim.t);
+    // Zeitleiste relativ zur aktuellen Zeit, Mitte = jetzt; nur in Pause bedienbar.
+    timeline.disabled = running;
+    if (!scrubbing) timeline.value = '0';
     $('kpi-active').textContent = fmt(m.activeTrains);
     $('kpi-delayed').textContent = fmt(m.delayedTrains);
     $('kpi-avg').textContent = `${fmt(m.avgDelay, 1)} min`;
@@ -190,7 +190,6 @@ async function main() {
         sim.step();
         carry -= DT;
       }
-      maxT = Math.max(maxT, sim.t);
     }
     if (now - lastRefresh > STATUS_INTERVAL_MS) {
       refresh();
@@ -209,17 +208,20 @@ async function main() {
   $('btn-play').addEventListener('click', (e) => {
     running = !running;
     e.target.textContent = running ? 'Pause' : 'Weiter';
+    refresh();
   });
   $('btn-back').addEventListener('click', () => seek(sim.t - 60));
   const timeline = $('timeline');
+  timeline.min = String(-SCRUB_RANGE);
+  timeline.max = String(SCRUB_RANGE);
   timeline.addEventListener('pointerdown', () => { scrubbing = true; });
   timeline.addEventListener('input', () => {
     scrubbing = true;
-    $('clock').textContent = `→ ${formatTime(Number(timeline.value))}`;
+    $('clock').textContent = `→ ${formatTime(Math.max(START, sim.t + Number(timeline.value)))}`;
   });
   timeline.addEventListener('change', () => {
     scrubbing = false;
-    seek(Number(timeline.value));
+    seek(sim.t + Number(timeline.value));
   });
 
   // --- Reiter ---
@@ -542,7 +544,6 @@ async function main() {
     $('seed').value = String(settings.seed);
     save();
     manualLog = [];
-    maxT = START;
     rebuild(START);
   });
 
