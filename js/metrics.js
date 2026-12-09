@@ -97,7 +97,7 @@ export function computeIncidentStatus(sim, inc) {
     }
   }
   const active = inc.end > sim.t;
-  const own = new Set(inc.edges.map((x) => x.edge));
+  const own = new Set(inc.edges.filter((x) => (x.end ?? inc.end) > sim.t).map((x) => x.edge));
   const level = (d) => (d >= 1 ? delayLevel(d) : 'dim');
   return {
     edges: edgeDelay.map((d, i) => {

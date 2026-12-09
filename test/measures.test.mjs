@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNetwork } from '../js/network.js';
 import { Simulation, DT } from '../js/simulation.js';
-import { createIncident } from '../js/incidents.js';
+import { createIncident, applyIncidentEffects, INCIDENT_TYPES } from '../js/incidents.js';
 import { generateTrains, TRAIN_TYPES } from '../js/trains.js';
 import { applyConfig, DEFAULT_CONFIG } from '../js/infrastructure.js';
 import { templates, plannedTrip } from './helpers.mjs';
@@ -103,4 +103,45 @@ test('Weichenstörung sperrt den Bahnhof, Stellwerksausfall alle Abschnitte im B
   assert.deepEqual(sw.edges.map((e) => [e.edge, e.effect.blocked]), [[0, true], [1, true]]);
   const il = createIncident(sim, 'interlocking', { station: 'A' });
   assert.deepEqual(il.edges.map((e) => [e.edge, e.effect.blocked]), [[0, true], [2, true]]);
+});
+
+// Zufallsquelle mit vorgegebener Zahlenfolge.
+const scripted = (values) => () => values.shift();
+
+test('Dauer log-gleichverteilt zwischen min und max, Median = Wurzel aus min · max', () => {
+  for (const [key, def] of Object.entries(INCIDENT_TYPES)) {
+    if (!def.duration || def.target === 'train' || def.target === 'area') continue;
+    const [min, max] = def.duration;
+    for (const [u, expected] of [[0, min], [0.5, Math.sqrt(min * max)], [1, max]]) {
+      const sim = new Simulation({ network, trips: [] });
+      const inc = createIncident(sim, key, { edge: 0, station: key === 'switch' ? 'A' : undefined }, scripted([u]));
+      assert.ok(Math.abs(inc.end - inc.start - expected) < 1e-9, `${key} u=${u}: ${inc.end - inc.start}`);
+    }
+  }
+});
+
+test('Unwetter: gesperrte Abschnitte bleiben nach dem Unwetter für die Räumung gesperrt', () => {
+  const sim = new Simulation({ network, trips: [] });
+  const t0 = sim.t;
+  // Dauer 60 min; A – B gesperrt, Räumung 120 min; B – C und A – C nur langsamer.
+  const storm = createIncident(sim, 'storm', { station: 'A' }, scripted([0, 0, 0, 0.9, 0.5, 0.9, 0.5]));
+  assert.deepEqual(storm.edges.map((x) => [x.edge, x.effect.blocked === true, x.end - t0]), [[0, true, 180], [1, false, 60], [2, false, 60]]);
+  assert.equal(storm.end - t0, 180);
+  sim.t = t0 + 30;
+  applyIncidentEffects(sim);
+  assert.equal(sim.edgeState[0].blocked, true);
+  assert.equal(sim.edgeState[1].speedFactor, 0.5);
+  sim.t = t0 + 90;
+  applyIncidentEffects(sim);
+  assert.equal(sim.edgeState[0].blocked, true);
+  assert.equal(sim.edgeState[0].blockedUntil, t0 + 180);
+  assert.equal(sim.edgeState[1].speedFactor, 1);
+  sim.t = t0 + 180;
+  applyIncidentEffects(sim);
+  assert.equal(sim.edgeState[0].blocked, false);
+});
+
+test('Baum / Oberleitungsschaden sperrt einen Abschnitt', () => {
+  const sim = new Simulation({ network, trips: [] });
+  assert.deepEqual(createIncident(sim, 'tree', { edge: 1 }).edges, [{ edge: 1, effect: { blocked: true } }]);
 });

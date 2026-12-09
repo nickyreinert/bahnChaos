@@ -1,19 +1,24 @@
 // Störungsereignisse und ihre Wirkung auf Strecken und Züge.
 import { haversineKm } from './network.js';
 
-// duration: [min, max] in Minuten. weight: relative Häufigkeit bei Zufallsereignissen.
-// Alle Werte sind Modellannahmen.
+// duration: [min, max] in Minuten, log-gleichverteilt (rechtsschief: viele kurze, wenige lange Störungen;
+// Median = Wurzel aus min · max). weight: relative Häufigkeit bei Zufallsereignissen.
+// Dauern von Notarzteinsatz, Baum / Oberleitungsschaden, Unwetter und Stellwerksausfall nach Presse- und
+// Behördenangaben (Quellen im README), alle übrigen Werte sind Modellannahmen.
 // target: edge = ein Abschnitt (am Bahnhof: alle angrenzenden), station = alle Abschnitte am Bahnhof (Bahnhof gesperrt),
 // area = alle Abschnitte im Radius radiusKm, davon blockShare gesperrt, train = ein Zug.
 // singleTrack: ein Gleis gesperrt, der Abschnitt wird auf ganzer Länge eingleisig befahren; ist er schon
 // überwiegend eingleisig (SINGLE_TRACK_BLOCK_SHARE), ist er ganz gesperrt.
+// aftermath (Unwetter): gesperrte Abschnitte bleiben nach dem Ende des Unwetters noch für die Dauer dieses Typs gesperrt
+// (Räumung umgestürzter Bäume, Reparatur der Oberleitung).
 export const INCIDENT_TYPES = {
   signal: { label: 'Signalstörung', target: 'edge', weight: 3, duration: [30, 120], effect: { headwayFactor: 4, speedFactor: 0.6 } },
   switch: { label: 'Weichenstörung', target: 'station', weight: 3, duration: [20, 90], effect: { blocked: true } },
   works: { label: 'Baustelle', target: 'edge', weight: 1, duration: [120, 480], effect: { speedFactor: 0.5 } },
-  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 2, duration: [30, 120], effect: { singleTrack: true } },
-  storm: { label: 'Unwetter', target: 'area', weight: 0.5, duration: [60, 240], radiusKm: 80, blockShare: 0.3, effect: { speedFactor: 0.5 } },
-  interlocking: { label: 'Stellwerksausfall', target: 'area', weight: 0.5, duration: [60, 240], radiusKm: 15, blockShare: 1, effect: { blocked: true } },
+  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 2, duration: [45, 180], effect: { singleTrack: true } },
+  tree: { label: 'Baum / Oberleitungsschaden', target: 'edge', weight: 0.5, duration: [120, 1440], effect: { blocked: true } },
+  storm: { label: 'Unwetter', target: 'area', weight: 0.5, duration: [60, 480], radiusKm: 80, blockShare: 0.3, aftermath: 'tree', effect: { speedFactor: 0.5 } },
+  interlocking: { label: 'Stellwerksausfall', target: 'area', weight: 0.5, duration: [90, 720], radiusKm: 15, blockShare: 1, effect: { blocked: true } },
   cancel: { label: 'Zugausfall', target: 'train', weight: 2 },
   late: { label: 'Verspäteter Zug', target: 'train', weight: 4, duration: [10, 30] }
 };
@@ -28,6 +33,10 @@ function edgeEffect(edge, effect) {
 
 function pick(rng, list) {
   return list[Math.floor(rng() * list.length)];
+}
+
+function drawDuration(rng, [min, max]) {
+  return min * (max / min) ** rng();
 }
 
 function pickType(rng) {
@@ -52,10 +61,11 @@ function edgeWithin(edge, center, radiusKm) {
 // Seed in verschiedenen Infrastruktur-Konfigurationen dieselbe Störungsfolge.
 // rng: Zufallsquelle (Zufallsstörungen und manuelle Störungen haben getrennte Quellen).
 // impact: Wirkung, die der Simulationskern der Störung zuschreibt (siehe Simulation.attribute).
+// edges[].end (optional): früheres oder späteres Ende für diesen Abschnitt; incident.end ist das späteste Ende.
 export function createIncident(sim, typeKey, target = {}, rng = sim.rng) {
   const def = INCIDENT_TYPES[typeKey];
   const { network, t } = sim;
-  const duration = def.duration ? def.duration[0] + rng() * (def.duration[1] - def.duration[0]) : 0;
+  const duration = def.duration ? drawDuration(rng, def.duration) : 0;
   const incident = {
     id: sim.incidents.length + 1, type: typeKey, label: def.label, start: t, end: t + duration,
     edges: [], train: null, line: null, place: '', station: null,
@@ -79,10 +89,17 @@ export function createIncident(sim, typeKey, target = {}, rng = sim.rng) {
     const center = station ?? (target.lat !== undefined ? target : pick(rng, network.stations));
     for (const edge of network.edges) {
       if (edgeWithin(edge, center, def.radiusKm)) {
-        const effect = rng() < def.blockShare ? { blocked: true } : def.effect;
-        incident.edges.push({ edge: edge.index, effect });
+        const blocked = rng() < def.blockShare;
+        const entry = { edge: edge.index, effect: blocked ? { blocked: true } : def.effect };
+        if (def.aftermath) {
+          // Je Abschnitt eine Zahl, auch ohne Sperrung: gleicher Verbrauch unabhängig vom Ergebnis.
+          const clearing = drawDuration(rng, INCIDENT_TYPES[def.aftermath].duration);
+          entry.end = blocked ? incident.end + clearing : incident.end;
+        }
+        incident.edges.push(entry);
       }
     }
+    incident.end = Math.max(incident.end, ...incident.edges.map((x) => x.end ?? incident.end));
     incident.place = center.name ?? `${center.lat.toFixed(2)}° N, ${center.lon.toFixed(2)}° O`;
   } else {
     const touches = (tr) => station && (tr.state === 'run'
@@ -136,7 +153,8 @@ export function applyIncidentEffects(sim) {
   }
   for (const incident of sim.incidents) {
     if (incident.end <= sim.t) continue;
-    for (const { edge, effect } of incident.edges) {
+    for (const { edge, effect, end = incident.end } of incident.edges) {
+      if (end <= sim.t) continue;
       const es = sim.edgeState[edge];
       if ((effect.speedFactor ?? 1) < es.speedFactor) {
         es.speedFactor = effect.speedFactor;
@@ -148,8 +166,8 @@ export function applyIncidentEffects(sim) {
       }
       if (effect.blocked === true) {
         es.blocked = true;
-        if (incident.end > es.blockedUntil) {
-          es.blockedUntil = incident.end;
+        if (end > es.blockedUntil) {
+          es.blockedUntil = end;
           es.blockedBy = incident.id;
         }
       }

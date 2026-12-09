@@ -37,7 +37,7 @@ Aufbau: Kopfzeile mit Uhr, Zeitsteuerung und Hauptkennzahlen (immer sichtbar), K
 - 2.316 Bahnhöfe (alle Halte dieser Fahrten mit Gleis im Datensatz), 2.570 Streckenabschnitte, zusammen 21.591 km.
 - Linienführung, Länge, Höchstgeschwindigkeit und Gleisanzahl jedes Abschnitts aus dem DB-Datensatz Geo-Streckennetz.
 - Fahrzeugumläufe, Anschlüsse, eingleisige Engpässe, Umleitungen um gesperrte Abschnitte.
-- Die sieben Störungstypen aus dem Konzept und Stellwerksausfall, zufällig oder manuell.
+- Die sieben Störungstypen aus dem Konzept, Stellwerksausfall und Baum / Oberleitungsschaden, zufällig oder manuell.
 - Zuordnung jeder Verspätungsminute zur auslösenden Störung, daraus Wirkung und Erholungszeit je Störung.
 - Infrastruktur-Sandbox mit sechs vordefinierten Szenarien (`data/scenarios.json`), eigene Szenarien, Vergleich über mehrere Seeds.
 - Zurückspulen über deterministische Wiederholung.
@@ -68,18 +68,37 @@ Die Zuggeschwindigkeit hängt von der Position ab: Jeder Abschnitt hat ein Gesch
 
 ### Störungsarten
 
-Alle Werte sind Modellannahmen (`INCIDENT_TYPES` in `js/incidents.js`). Gewicht = relative Häufigkeit bei Zufallsstörungen.
+Werte in `INCIDENT_TYPES` (`js/incidents.js`). Gewicht = relative Häufigkeit bei Zufallsstörungen. Die Dauer wird je Störung log-gleichverteilt zwischen min und max gezogen: viele kurze, wenige lange Störungen, Median = √(min · max). Die rechtsschiefe Form folgt der Literatur (Verspätungs- und Störungsdauern werden dort meist mit Lognormal-, Exponential- oder Weibull-Verteilungen angepasst, [Yang et al. 2019](https://link.springer.com/article/10.1007/s40534-019-0188-z)); die log-gleichverteilte Form selbst ist eine Vereinfachung.
 
-| Art | Ziel | Wirkung | Dauer | Gewicht |
-| --- | --- | --- | --- | --- |
-| Signalstörung | Abschnitt | offen, 60 % Geschwindigkeit, 4-fache Mindestzugfolgezeit | 30–120 min | 3 |
-| Weichenstörung | Bahnhof | alle angrenzenden Abschnitte gesperrt | 20–90 min | 3 |
-| Baustelle | Abschnitt | 50 % Geschwindigkeit | 120–480 min | 1 |
-| Notarzteinsatz | Abschnitt | ein Gleis gesperrt: der ganze Abschnitt wird eingleisig befahren, Gegenzüge warten; ist der Abschnitt schon zu mindestens 50 % eingleisig, ist er ganz gesperrt | 30–120 min | 2 |
-| Unwetter | Umkreis 80 km | je Abschnitt 30 % Wahrscheinlichkeit gesperrt, sonst 50 % Geschwindigkeit | 60–240 min | 0,5 |
-| Stellwerksausfall | Umkreis 15 km | alle Abschnitte gesperrt, die den Umkreis berühren | 60–240 min | 0,5 |
-| Zugausfall | Zug | Zug fällt aus, die Folgefahrt bekommt ein Ersatzfahrzeug | – | 2 |
-| Verspäteter Zug | Zug | Zug wird festgehalten | 10–30 min | 4 |
+| Art | Ziel | Wirkung | Dauer (Median) | Gewicht | Grundlage |
+| --- | --- | --- | --- | --- | --- |
+| Signalstörung | Abschnitt | offen, 60 % Geschwindigkeit, 4-fache Mindestzugfolgezeit | 30–120 min (60) | 3 | Annahme |
+| Weichenstörung | Bahnhof | alle angrenzenden Abschnitte gesperrt | 20–90 min (42) | 3 | Annahme |
+| Baustelle | Abschnitt | 50 % Geschwindigkeit | 120–480 min (240) | 1 | Annahme |
+| Notarzteinsatz | Abschnitt | ein Gleis gesperrt: der ganze Abschnitt wird eingleisig befahren, Gegenzüge warten; ist der Abschnitt schon zu mindestens 50 % eingleisig, ist er ganz gesperrt | 45–180 min (90) | 2 | Dauer: Quellen 1–3; Gewicht Annahme |
+| Baum / Oberleitungsschaden | Abschnitt | gesperrt | 2–24 h (6,9 h) | 0,5 | Dauer: Quellen 4–7; Gewicht: Quelle 8 |
+| Unwetter | Umkreis 80 km | je Abschnitt 30 % Wahrscheinlichkeit gesperrt, sonst 50 % Geschwindigkeit. Gesperrte Abschnitte bleiben nach dem Unwetter noch für eine Räumung mit der Dauer von „Baum / Oberleitungsschaden“ gesperrt | 1–8 h (2,8 h), Sperrungen bis zu 32 h | 0,5 | Dauer: Quellen 4, 9, 10; Rest Annahme |
+| Stellwerksausfall | Umkreis 15 km | alle Abschnitte gesperrt, die den Umkreis berühren | 1,5–12 h (4,2 h) | 0,5 | Dauer: Quellen 11–13; Radius und Gewicht Annahme |
+| Zugausfall | Zug | Zug fällt aus, die Folgefahrt bekommt ein Ersatzfahrzeug | – | 2 | Annahme |
+| Verspäteter Zug | Zug | Zug wird festgehalten | 10–30 min (17) | 4 | Annahme |
+
+Quellen (Einzelfälle aus der Presse, keine Statistik über Dauern; die Bereiche sind daraus geschätzt):
+
+1. Personen im Gleis: 2022 über 4.000 Streckensperrungen mit zusammen über 5.060 Stunden, also im Mittel rund 75 min ([Nordkurier](https://www.nordkurier.de/panorama/bahn-verspaetungen-durch-menschen-an-und-auf-gleisen-1678630)).
+2. SBB: nach einem Personenunfall rollen Reisende nach rund 90 min wieder, die Strecke ist rund 3 h beeinträchtigt ([SBB](https://company.sbb.ch/de/bahnentwicklung/bahnbetrieb/bahnumfeld/personenunfall.html)).
+3. Notarzteinsatz Bamberg – Forchheim: rund 2,5 h gesperrt ([inFranken](https://www.infranken.de/lk/bamberg/blaulicht/bambergforchheim-bahn-chaos-wegen-notarzteinsatz-sperrung-aufgehoben-art-6326426)).
+4. Baum bei Regenstauf (Juli 2024): nach rund 3 h wieder frei ([inFranken](https://www.infranken.de/bayern/unwetter-starkregen-sturmboeen-baeume-oberpfalz-niederbayern-retter-regensburg-feuerwehr-art-5901610)).
+5. Baum in der Oberleitung bei Schwelm: Fahrgäste über 4 h im ICE; Mönchengladbach – Aachen (Bäume, Oberleitungsschaden) mit noch unklarem Ende gesperrt ([web.de](https://web.de/magazine/panorama/unfaelle-ungluecke/fahrgaeste-sitzen-stunden-ice-fest-42574800)).
+6. Baum auf Berlin – Hamburg (Juni 2025): mehrstündige Sperrung ([ZDFheute](https://www.zdfheute.de/panorama/bahn-unwetter-berlin-hamburg-sperrung-s-bahn-100.html)).
+7. Bäume auf zwei Strecken bei Cottbus nach Unwetter am Freitag (September 2026): Räumung bis in den Samstag, ab Sonntag wieder planmäßig ([Volksstimme](https://www.volksstimme.de/panorama/bahnstrecken-bei-cottbus-wegen-unwetterschaden-gesperrt-4314263), [Volksstimme](https://www.volksstimme.de/panorama/bahnstrecken-bei-cottbus-nach-unwetter-wieder-frei-4314685)).
+8. Vegetationsbedingte Störungen: rund 2.000 (2013), 2.328 (2016), 3.629 (2017) im Jahr ([Bundestag 18/6938](https://dserver.bundestag.de/btd/18/069/1806938.pdf), [Bundestag 19/7364](https://dserver.bundestag.de/btd/19/073/1907364.pdf)); dagegen 2022 rund 17.300 Signal- und 34.000 Weichenstörungen ([GIGA](https://www.giga.de/news/armutszeugnis-fuer-die-bahn-so-viele-zuege-fallen-wirklich-aus/)). Verhältnis zur Signalstörung rund 1 : 6, daher Gewicht 0,5 neben 3.
+9. Sturmtief Xavier (Oktober 2017): Fernverkehr im Norden eingestellt, Wiederaufnahme in Stufen über mehrere Tage ([web.de](https://web.de/magazine/reise/bahn-probleme-xavier-dauern-32566672), [leinetal24](https://www.leinetal24.de/niedersachsen/zugausfaelle-norddeutschland-nach-sturmtief-xavier-8747821.html)).
+10. Orkantief Sabine (Februar 2020): Fernverkehr rund einen Tag eingestellt, im Süden wegen umgestürzter Bäume länger ([Business Traveller](https://www.businesstraveller.com/news/nach-orkantief-sabine-bahn-fernverkehr-laeuft-in-norddeutschland-wieder-an/), [Land Baden-Württemberg](https://www.baden-wuerttemberg.de/de/service/presse/pressemitteilung/pid/orkan-sabine-bilanz-fuer-den-schienennahverkehr)).
+11. Stellwerk Stuttgart Hbf (Stromausfall): rund 2 h ([Stuttgarter Zeitung](https://www.stuttgarter-zeitung.de/lokales/stuttgart/hauptbahnhof-stuttgart-stromausfall-legt-stellwerk-lahm-bahnverkehr-laeuft-wieder-an-79249482.html)).
+12. Stellwerk Heidelberg: fast 4 h ([Stuttgarter Zeitung](https://www.stuttgarter-zeitung.de/lokales/baden-wuerttemberg/kaputtes-stellwerk-in-heidelberg-strompanne-bei-der-bahn-mit-massiven-folgen-79054253.html)).
+13. Signalstörungen S-Bahn Berlin: rund 12 h ([Tagesspiegel](https://www.tagesspiegel.de/berlin/massenhaft-signalstorungen-das-steckt-hinter-dem-chaos-bei-der-berliner-s-bahn-13466353.html)).
+
+Nicht übernommen: Nach den Häufigkeiten von 2022 wäre die Weichenstörung doppelt so häufig wie die Signalstörung (Gewicht 6 statt 3). Im Modell sperrt sie aber den ganzen Bahnhof; reale Weichenstörungen betreffen meist nur einzelne Fahrwege. Eine Dauer der Signal- und Weichenstörungen ließ sich nicht belegen; zum Vergleich: im niederländischen Netz dauern infrastrukturbedingte Störungen im Mittel 1,8 h (Jespersen-Groth et al. 2009, zitiert in [Bologna, TRB 2023](https://cris.unibo.it/bitstream/11585/956062/2/TRB_2023_postprint.pdf)).
 
 Streckenereignisse an einem Bahnhof (Auswahl „Ort: Bahnhof“ oder Kartenklick auf einen Bahnhof) wirken auf alle angrenzenden Abschnitte. Beim eingleisigen Betrieb (Notarzteinsatz) fahren Züge, die bei Beginn schon auf dem Abschnitt sind, zu Ende; danach wird er richtungsweise freigegeben wie ein eingleisiger Engpass. Die Wartezeit davor zählt als Primärverspätung der Störung. Der Radius des Stellwerksausfalls ist geschätzt; reale Stellwerksbereiche sind unterschiedlich groß und folgen nicht einem Kreis.
 
@@ -172,36 +191,36 @@ Alle Werte: Seeds 1–10, 05:00–24:00, Mittelwert (min–max), Stand Fahrpland
 
 | Szenario | Fahrten | Pünktlichkeit an Halten | Anteil Folgeverspätung | verpasste Anschlüsse | Umleitungen | Ø Erholung (min, Untergrenze) |
 | --- | --- | --- | --- | --- | --- | --- |
-| heute | 7408 | 98,4 % (97,7–99,3) | 82,6 % (72,9–93,2) | 1,5 % (0,5–2,7) | 5,1 (0–14) | 73 (43–109) |
-| minus20 | 5746 | 98,7 % (98,0–99,5) | 79,2 % (69,0–90,8) | 1,3 % (0,4–2,2) | 3,5 (0–10) | 65 (38–108) |
-| minus40 | 4584 | 98,7 % (98,2–99,5) | 75,4 % (62,9–90,5) | 1,2 % (0,3–2,2) | 3,3 (0–10) | 57 (29–90) |
-| minus60 | 3365 | 98,9 % (98,2–99,6) | 70,5 % (54,0–87,1) | 1,2 % (0,4–2,2) | 2,3 (0–9) | 49 (28–84) |
-| achsen | 7118 | 98,5 % (97,6–99,5) | 83,2 % (71,5–93,0) | 1,4 % (0,3–3,3) | 1,8 (0–8) | 71 (41–109) |
-| maximal | 3319 | 98,3 % (96,8–99,3) | 71,5 % (52,2–87,5) | 1,1 % (0,2–2,9) | 1,1 (0–4) | 49 (27–76) |
+| heute | 7408 | 96,9 % (92,7–99,4) | 71,0 % (56,1–89,7) | 5,5 % (0,5–17,1) | 150,5 (0–591) | 80 (44–183) |
+| minus20 | 5746 | 97,3 % (93,3–99,5) | 63,7 % (46,2–87,3) | 5,3 % (0,4–16,4) | 130,0 (2–484) | 78 (43–158) |
+| minus40 | 4584 | 97,4 % (93,7–99,6) | 56,6 % (36,2–83,4) | 5,0 % (0,4–15,5) | 111,9 (2–415) | 79 (33–117) |
+| minus60 | 3365 | 97,6 % (93,8–99,7) | 49,5 % (26,9–79,2) | 5,0 % (0,4–15,5) | 89,3 (1–329) | 66 (31–118) |
+| achsen | 7118 | 96,9 % (93,3–99,4) | 72,6 % (54,3–91,6) | 5,3 % (0,3–15,2) | 80,9 (0–354) | 104 (50–201) |
+| maximal | 3319 | 96,8 % (92,0–99,3) | 53,3 % (25,4–82,8) | 5,4 % (0,3–16,9) | 49,2 (0–208) | 68 (25–167) |
 
-Die Streuung zwischen Seeds ist bei allen Kennzahlen größer als der Unterschied zwischen den Szenarien. Über die Mittelwerte sinkt die Erholungszeit mit der Zahl der Fahrten, der Anteil der Folgeverspätung grob ebenfalls. „achsen“ zählt mehr Fahrten als „minus20“, weil an aufgelassenen Abschnitten geteilte RE-Fahrten als mehrere Fahrten zählen. Umleitungen sind selten, weil nur noch Unwetter (teilweise), Stellwerksausfall, Weichenstörung und Notarzteinsatz auf überwiegend eingleisigen Abschnitten sperren, und um einen gesperrten Bahnhof kann das Modell nicht umleiten (siehe B).
+Die Streuung zwischen Seeds ist bei allen Kennzahlen größer als der Unterschied zwischen den Szenarien. Über die Mittelwerte sinkt der Anteil der Folgeverspätung mit der Zahl der Fahrten; die Erholungszeit nur schwach (heute 80, minus60 66 min), „achsen“ liegt mit 104 min darüber. „achsen“ zählt mehr Fahrten als „minus20“, weil an aufgelassenen Abschnitten geteilte RE-Fahrten als mehrere Fahrten zählen. Umleitungen kommen fast nur aus Unwettern und Baum / Oberleitungsschaden („heute“, Seeds 1–10: 1.398 aus 10 Unwettern, 106 aus 10 Baumschäden, 1 aus den übrigen 354 Störungen), weil deren Sperrungen viele Stunden dauern; die Spanne 0–591 hängt daran, ob und wo ein Unwetter fällt. Um einen gesperrten Bahnhof kann das Modell nicht umleiten (siehe B).
 
 **B: Eine einzelne Störung um 08:00, ohne Zufallsstörungen.** Gezählt ist nur, was der Störung selbst zugeschrieben wird.
 
-Notarzteinsatz Hannover Hbf – Göttingen (Abschnitt `HG|HH`, zweigleisig, also eingleisiger Betrieb), 41–118 min je Seed:
+Notarzteinsatz Hannover Hbf – Göttingen (Abschnitt `HG|HH`, zweigleisig, also eingleisiger Betrieb), 54–176 min je Seed:
 
 | Szenario | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Erholung (min) |
 | --- | --- | --- | --- | --- |
-| heute | 20 (1–48) | 191 (5–472) | 16 (0–39) | 114 (0–220) |
-| minus40 | 5 (1–8) | 61 (5–94) | 2 (0–4) | 64 (0–110) |
-| achsen | 16 (1–37) | 179 (5–439) | 12 (0–27) | 114 (0–220) |
+| heute | 41 (4–120) | 416 (32–1287) | 36 (1–115) | 188 (0–508) |
+| minus40 | 8 (4–15) | 80 (31–137) | 3 (1–7) | 44 (0–95) |
+| achsen | 32 (4–94) | 390 (32–1210) | 26 (1–87) | 188 (0–508) |
 
-Weichenstörung Göttingen (Bahnhof gesperrt, 5 Abschnitte), 29–89 min je Seed:
+Weichenstörung Göttingen (Bahnhof gesperrt, 5 Abschnitte), 24–88 min je Seed:
 
 | Szenario | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Erholung (min) |
 | --- | --- | --- | --- | --- |
-| heute | 73 (16–124) | 745 (158–1441) | 66 (9–124) | 193 (105–269) |
-| minus40 | 29 (8–47) | 415 (97–786) | 23 (4–45) | 184 (105–262) |
-| achsen | 47 (11–77) | 475 (111–877) | 37 (6–67) | 192 (105–269) |
+| heute | 58 (12–123) | 578 (127–1406) | 49 (2–123) | 180 (113–263) |
+| minus40 | 23 (6–47) | 316 (73–770) | 18 (1–44) | 160 (98–263) |
+| achsen | 37 (7–77) | 366 (83–859) | 27 (2–67) | 167 (113–263) |
 
-Der eingleisige Betrieb wirkt stark nichtlinear: Bei 40 % weniger Fahrten sinkt die zugeschriebene Verspätung auf ein Drittel, weil weniger Gegenzüge um das eine Gleis konkurrieren. Bei der Weichenstörung sind die Werte mit und ohne Umleitung identisch (0 Umleitungen): Das Modell sucht Umwege nur zwischen zwei aufeinanderfolgenden Knoten einer Fahrt, und der gesperrte Bahnhof ist selbst ein Knoten, auch für Züge, die dort nur durchfahren. Real könnten durchfahrende Züge ihn je nach Netz umfahren.
+Der eingleisige Betrieb wirkt stark nichtlinear: Bei 40 % weniger Fahrten sinkt die zugeschriebene Verspätung auf ein Fünftel, weil weniger Gegenzüge um das eine Gleis konkurrieren. Bei der Weichenstörung sind die Werte mit und ohne Umleitung identisch (0 Umleitungen): Das Modell sucht Umwege nur zwischen zwei aufeinanderfolgenden Knoten einer Fahrt, und der gesperrte Bahnhof ist selbst ein Knoten, auch für Züge, die dort nur durchfahren. Real könnten durchfahrende Züge ihn je nach Netz umfahren.
 
-Erholungszeiten von Stunden nach einer Störung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang. Wendepuffer (`turnBuffer`) unterbricht die Weitergabe an Wenden mit weniger Puffer, auf Kosten zusätzlicher Fahrzeuge (Wirkung nicht gemessen).
+Erholungszeiten von Stunden nach einer Störung von höchstens drei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang. Wendepuffer (`turnBuffer`) unterbricht die Weitergabe an Wenden mit weniger Puffer, auf Kosten zusätzlicher Fahrzeuge (Wirkung nicht gemessen).
 
 ### Netz und Fahrplan aus den Daten
 
