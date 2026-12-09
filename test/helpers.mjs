@@ -1,6 +1,7 @@
 // Hilfen für Tests mit kleinen, selbst gebauten Netzen.
 import { readFileSync } from 'node:fs';
 import { runMinutes, buildTrip, RUNNING_RESERVE } from '../js/trains.js';
+import { createIncident } from '../js/incidents.js';
 
 const DWELL = { ICE: 2, IC: 2, RE: 1 };
 
@@ -32,4 +33,11 @@ export function readBase() {
   const read = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'));
   const timetable = read('timetable.json');
   return { stations: read('stations.json'), routes: read('routes.json'), geometry: read('geometry.json'), lines: timetable.lines, trips: timetable.trips };
+}
+
+// Sperrung genau eines Abschnitts (Weichenstörung am Bahnhof a, Wirkung auf diesen Abschnitt beschränkt).
+export function blockEdge(sim, edge) {
+  const inc = createIncident(sim, 'switch', { station: sim.network.edges[edge].a });
+  inc.edges = [{ edge, effect: { blocked: true } }];
+  return inc;
 }

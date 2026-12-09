@@ -22,9 +22,9 @@ Keine Build-Schritte, keine externen Server zur Laufzeit. Leaflet liegt in `asse
 Aufbau: Kopfzeile mit Uhr, Zeitsteuerung und Hauptkennzahlen (immer sichtbar), Karte, Seitenleiste. Die Seitenleiste hat oben vier Reiter (Störung, Netz, Vergleich, Info) und darunter dauerhaft das **Lagebild**; beide Bereiche scrollen getrennt. Ein Klick auf den aktiven Reiter klappt ihn ein, dann hat das Lagebild die ganze Höhe. Auf schmalen Bildschirmen (≤ 800 px) bleibt die Kopfzeile oben fixiert, darunter folgen Karte, Reiter und Lagebild.
 
 - **Zeit**: Pause, Tempo (1 Simulationsminute bis 4 Stunden pro Sekunde), „−1 h“ und Zeitleiste. Die Zeitleiste reicht von 05:00 bis zur weitesten erreichten Zeit; Zurückspulen baut die Simulation mit gleichem Seed und gleichen manuellen Störungen neu auf und spult vor. Der Ablauf ist deterministisch, also identisch.
-- **Störung**: Typ und Ort wählen, „Auslösen“. Ort ist ein Bahnhof aus der Liste oder „zufällig“. An einem Bahnhof sperren/verlangsamen Streckenereignisse alle angrenzenden Abschnitte, Unwetter wirkt im Radius 80 km, Zugereignisse treffen einen Zug am Bahnhof oder auf einem angrenzenden Abschnitt. Dazu Rate der Zufallsstörungen, Seed und Neustart.
-- **Klick in die Karte**: Popup für das, was im Umkreis von 15 px liegt: Zug (Linie, Ziel, nächster Halt, Verspätung und deren Ursachen), Bahnhof, sonst Streckenabschnitt, sonst der Ort. Darunter eine Auswahl der dort möglichen Störungen: Zugausfall und verspäteter Zug für den getroffenen Zug, Streckenereignisse für alle Abschnitte am Bahnhof bzw. für den getroffenen Abschnitt, Unwetter um den Bahnhof bzw. um den Klickpunkt. „Störung auslösen“ löst sie aus und wählt sie im Lagebild; die Karte zeigt ab dann ihre Ausbreitung (siehe Lagebild). Reicht der Platz über dem Klickpunkt nicht (Smartphone, Klick nahe am oberen Rand), erscheint der Inhalt als Leiste am unteren Kartenrand.
-- **Netz**: Szenario oder eigene Einstellung (siehe [Infrastruktur und Szenarien](#infrastruktur-und-szenarien)); „Netz auf der Karte bearbeiten“: Bahnhof anklicken schaltet den Halt um, Strecke anklicken legt sie still bzw. reaktiviert sie. Eigene Konfigurationen lassen sich speichern.
+- **Störung**: Typ und Ort wählen, „Auslösen“. Ort ist ein Bahnhof aus der Liste oder „zufällig“. An einem Bahnhof wirken Streckenereignisse auf alle angrenzenden Abschnitte, die Weichenstörung sperrt den Bahnhof (alle angrenzenden Abschnitte), Unwetter wirkt im Radius 80 km, Stellwerksausfall im Radius 15 km, Zugereignisse treffen einen Zug am Bahnhof oder auf einem angrenzenden Abschnitt. Wirkung der einzelnen Arten: siehe [Störungsarten](#störungsarten). Dazu Rate der Zufallsstörungen, Seed und Neustart.
+- **Klick in die Karte**: Popup für das, was im Umkreis von 15 px liegt: Zug (Linie, Ziel, nächster Halt, Verspätung und deren Ursachen), Bahnhof, sonst Streckenabschnitt, sonst der Ort. Darunter eine Auswahl der dort möglichen Störungen: Zugausfall und verspäteter Zug für den getroffenen Zug, Weichenstörung für den Bahnhof, Streckenereignisse für alle Abschnitte am Bahnhof bzw. für den getroffenen Abschnitt, Unwetter und Stellwerksausfall um den Bahnhof bzw. um den Klickpunkt. „Störung auslösen“ löst sie aus und wählt sie im Lagebild; die Karte zeigt ab dann ihre Ausbreitung (siehe Lagebild). Reicht der Platz über dem Klickpunkt nicht (Smartphone, Klick nahe am oberen Rand), erscheint der Inhalt als Leiste am unteren Kartenrand.
+- **Netz**: Szenario oder eigene Einstellung (siehe [Infrastruktur und Szenarien](#infrastruktur-und-szenarien)); „Netz auf der Karte bearbeiten“: Bahnhof anklicken schaltet den Halt um, Strecke anklicken legt sie still bzw. reaktiviert sie. Unter „Linien“ je Linie: an/aus und Fahrplan (Fahrplandaten, Ausdünnung auf 75/50/25 % oder Takt 15/30/60/120 min). Die Zeile oben nennt Streckennetz, Halte, Linien, Fahrten und Fahrzeuge (Umläufe eines Tages). Eigene Konfigurationen lassen sich speichern.
 - **Vergleich**: zwei Szenarien über 1–30 Seeds je einen Tag (05:00–24:00), wahlweise mit den manuellen Störungen der Sitzung. Ausgabe Mittelwert (min–max), Berechnung im Web Worker.
 - **Lagebild**: Kennzahlen und alle Störungen, getrennt nach *aktiv*, *wirkt nach* (vorbei, aber Züge tragen noch Verspätung daraus) und *erholt* (mit Erholungszeit). Je Störung: betroffene Züge, verursachte Verspätungsminuten, verpasste Anschlüsse, Umleitungen, Bahnhöfe mit Ankünften ≥ 6 min. **Klick auf eine Störung** färbt die Karte nach der Verspätung, die Züge und Bahnhöfe aus genau dieser Störung tragen; alles andere wird abgeblendet.
 - Einstellungen und eigene Szenarien liegen im LocalStorage; manuelle Störungen gelten nur für die Sitzung.
@@ -35,7 +35,7 @@ Aufbau: Kopfzeile mit Uhr, Zeitsteuerung und Hauptkennzahlen (immer sichtbar), K
 - 2.316 Bahnhöfe (alle Halte dieser Fahrten mit Gleis im Datensatz), 2.570 Streckenabschnitte, zusammen 21.591 km.
 - Linienführung, Länge, Höchstgeschwindigkeit und Gleisanzahl jedes Abschnitts aus dem DB-Datensatz Geo-Streckennetz.
 - Fahrzeugumläufe, Anschlüsse, eingleisige Engpässe, Umleitungen um gesperrte Abschnitte.
-- Alle sieben Störungstypen aus dem Konzept, zufällig oder manuell.
+- Die sieben Störungstypen aus dem Konzept und Stellwerksausfall, zufällig oder manuell.
 - Zuordnung jeder Verspätungsminute zur auslösenden Störung, daraus Wirkung und Erholungszeit je Störung.
 - Infrastruktur-Sandbox mit sechs vordefinierten Szenarien (`data/scenarios.json`), eigene Szenarien, Vergleich über mehrere Seeds.
 - Zurückspulen über deterministische Wiederholung.
@@ -64,6 +64,23 @@ Wartezeit wegen einer Störung zählt als **Primärverspätung**, Wartezeit wege
 
 Die Zuggeschwindigkeit hängt von der Position ab: Jeder Abschnitt hat ein Geschwindigkeitsprofil aus den Daten, der Zug fährt jeweils mit min(Streckengeschwindigkeit, Zug-vmax).
 
+### Störungsarten
+
+Alle Werte sind Modellannahmen (`INCIDENT_TYPES` in `js/incidents.js`). Gewicht = relative Häufigkeit bei Zufallsstörungen.
+
+| Art | Ziel | Wirkung | Dauer | Gewicht |
+| --- | --- | --- | --- | --- |
+| Signalstörung | Abschnitt | offen, 60 % Geschwindigkeit, 4-fache Mindestzugfolgezeit | 30–120 min | 3 |
+| Weichenstörung | Bahnhof | alle angrenzenden Abschnitte gesperrt | 20–90 min | 3 |
+| Baustelle | Abschnitt | 50 % Geschwindigkeit | 120–480 min | 1 |
+| Notarzteinsatz | Abschnitt | ein Gleis gesperrt: der ganze Abschnitt wird eingleisig befahren, Gegenzüge warten; ist der Abschnitt schon zu mindestens 50 % eingleisig, ist er ganz gesperrt | 30–120 min | 2 |
+| Unwetter | Umkreis 80 km | je Abschnitt 30 % Wahrscheinlichkeit gesperrt, sonst 50 % Geschwindigkeit | 60–240 min | 0,5 |
+| Stellwerksausfall | Umkreis 15 km | alle Abschnitte gesperrt, die den Umkreis berühren | 60–240 min | 0,5 |
+| Zugausfall | Zug | Zug fällt aus, die Folgefahrt bekommt ein Ersatzfahrzeug | – | 2 |
+| Verspäteter Zug | Zug | Zug wird festgehalten | 10–30 min | 4 |
+
+Streckenereignisse an einem Bahnhof (Auswahl „Ort: Bahnhof“ oder Kartenklick auf einen Bahnhof) wirken auf alle angrenzenden Abschnitte. Beim eingleisigen Betrieb (Notarzteinsatz) fahren Züge, die bei Beginn schon auf dem Abschnitt sind, zu Ende; danach wird er richtungsweise freigegeben wie ein eingleisiger Engpass. Die Wartezeit davor zählt als Primärverspätung der Störung. Der Radius des Stellwerksausfalls ist geschätzt; reale Stellwerksbereiche sind unterschiedlich groß und folgen nicht einem Kreis.
+
 ### Zuordnung zu Störungen und Erholungszeit
 
 Jeder Zug führt, wie viele seiner Verspätungsminuten auf welche Störung zurückgehen. Primärverspätung wird der Störung zugeschrieben, die sie verursacht. Folgeverspätung wird anteilig auf die Ursachen des Zuges verteilt, auf den gewartet wird (vorausfahrender Zug, Gegenzug im Engpass, Fahrzeug der Vorfahrt, Zubringer). Holt ein Zug durch die Fahrzeitreserve auf, sinken alle Anteile im selben Verhältnis. Ein verpasster Anschluss zählt bei der Störung mit dem größten Anteil an der Verspätung des Zubringers.
@@ -91,7 +108,7 @@ Ein Anschluss besteht zwischen einer ankommenden und einer abfahrenden Fahrt ver
 | Eingleisiger Engpass | zusammenhängend ab 5 km, ohne Kreuzungsmöglichkeit | `js/network.js` |
 | Mindestwendezeit | ICE/IC 15 min, RE 5 min | `js/trains.js` |
 | Umlauf bei Ausfall der Vorfahrt | Ersatzfahrzeug steht bereit | `js/simulation.js` |
-| Umlauf | nicht in den Daten; gebildet: Fahrzeug geht an die früheste freie Fahrt derselben Linie ab dem Endbahnhof, frühestens nach Mindestwendezeit, höchstens 60 min danach | `js/trains.js` |
+| Umlauf | nicht in den Daten; gebildet: Fahrzeug geht an die früheste freie Fahrt derselben Linie ab dem Endbahnhof, frühestens nach Mindestwendezeit plus Wendepuffer (`turnBuffer`, Standard 0), höchstens 60 min nach Mindestwendezeit | `js/trains.js` |
 | Umläufe über Nacht | keine; erste Fahrten des Tages starten aus der Abstellung | `js/trains.js` |
 | Zug-vmax | ICE 300, IC 200, RE 160 km/h; keine Beschleunigungsphasen | `js/trains.js` |
 | Fahrzeitreserve | Differenz zwischen Planzeit der Daten und Modellfahrzeit; 7 % nur für Planzeiten, die das Modell selbst bildet (Umleitung um stillgelegte Abschnitte) | `js/trains.js` |
@@ -124,6 +141,10 @@ Der echte Fahrplan läuft im Modell nicht konfliktfrei (Messung `heute`, Seed 1,
 | Streckennetz | `closedEdges` | stillgelegte Abschnitte; eine Fahrt zerfällt dort in Teilstücke, die mit unverändertem Fahrplan fahren. Mit `rerouteClosed` fährt sie stattdessen einen Umweg ohne Halt, wenn er höchstens doppelt so lange dauert und keinen Bahnhof der Fahrt berührt; die Planzeiten dahinter verschieben sich um die Mehrfahrzeit (mit 7 % Reserve) |
 | Bahnhofsdichte | `closedStations` | Bahnhöfe ohne Halt; Züge fahren ohne Haltezeit durch, spätere Planzeiten bleiben. Ist der Bahnhof Endpunkt einer Fahrt, wird dort weiter gehalten |
 | Taktfrequenz | `keepShare` | Anteil gefahrener Fahrten je Linie, Start- und Zielbahnhof, gleichmäßig über den Tag verteilt (Fahrt k fährt, wenn `floor(k·keep) ≠ floor((k−1)·keep)`) |
+| Taktfrequenz je Linie | `lineShare` | `{ Linie: Anteil }`, ersetzt `keepShare` für diese Linie |
+| Takt je Linie | `lineInterval` | `{ Linie: Minuten }`: Die Linie fährt im festen Takt auf ihrer Hauptrelation (Start und Ziel mit den meisten Fahrten, bei Gleichstand die längste) in beiden Richtungen. Muster je Richtung ist die echte Fahrt mit dem häufigsten Laufweg, verschoben im Takt von der ersten bis zur letzten Abfahrt der Linie im Fahrplan. Andere Relationen der Linie entfallen. Ausdünnung gilt dann für diese Linie nicht |
+| Fahrzeitreserve | `runReserve` | zusätzliche Reserve als Anteil der planmäßigen Fahrzeit zwischen zwei Knoten; Ankünfte und alle folgenden Planzeiten verschieben sich, Haltezeiten bleiben. Spätere Ankunft verkürzt die Wende, mehr Fahrten brauchen ein eigenes Fahrzeug |
+| Wendezeit | `turnBuffer` | Minuten Puffer, die ein Umlauf über die Mindestwendezeit hinaus haben muss. Bei festem Fahrplan heißt mehr Wendezeit: Wenden mit weniger Puffer bekommen ein eigenes Fahrzeug, Verspätung wird dort nicht weitergegeben. Kosten: Fahrzeuge (Anzeige im Netz-Reiter; Referenz 2.593, mit 10 min Puffer 3.904) |
 | Zugangebot | `disabledLines` | entfernte Linien |
 | Reservekapazität | `headway` | Mindestzugfolgezeit |
 | Umsteigeverbindungen | `connectionWait` | wie lange Züge auf verspätete Zubringer warten (0 = gar nicht) |
@@ -137,7 +158,8 @@ Gleicher Seed bedeutet in jeder Konfiguration dieselbe Folge von Zufallsstörung
 Einschränkungen:
 
 - Störungen, die einen stillgelegten Abschnitt treffen, bleiben wirkungslos. Die Störungsrate pro Stunde ist für alle Szenarien gleich, nicht pro Streckenkilometer oder Zug skaliert.
-- Die Planzeiten bleiben bei Ausdünnung und Stilllegung unverändert (kein neuer Fahrplan).
+- Die Planzeiten bleiben bei Ausdünnung und Stilllegung unverändert (kein neuer Fahrplan). Ein Takt (`lineInterval`) erfindet Fahrten: Laufweg und Fahrzeiten stammen aus einer echten Fahrt, die Abfahrtszeiten nicht; Konflikte mit anderen Linien sind nicht abgestimmt.
+- Fahrzeitreserve und Wendepuffer gelten für alle Linien gleich.
 - Ein manuell angeklickter Zug existiert in einer anderen Konfiguration eventuell nicht; die Störung entfällt dort.
 
 ### Beobachtungen

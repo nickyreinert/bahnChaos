@@ -5,7 +5,7 @@ import { Simulation, HEADWAY_MIN, DT } from '../js/simulation.js';
 import { createIncident } from '../js/incidents.js';
 import { computeMetrics } from '../js/metrics.js';
 import { applyConfig, DEFAULT_CONFIG } from '../js/infrastructure.js';
-import { templates, readBase } from './helpers.mjs';
+import { templates, readBase, blockEdge } from './helpers.mjs';
 
 // Kleines Testnetz: A – B – C, je 80 km mit 160 km/h.
 const stations = [
@@ -50,7 +50,7 @@ test('ungestörter Zug kommt pünktlich an', () => {
 test('Streckensperrung erzeugt Primärverspätung in Sperrdauer', () => {
   const sim = makeSim([line('X', 'RE', 360)]);
   sim.run(6 * 60 - DT);
-  const inc = createIncident(sim, 'switch', { edge: 0 });
+  const inc = blockEdge(sim, 0);
   inc.end = sim.t + 30;
   sim.run(10 * 60);
   const tr = finished(sim, 'X');

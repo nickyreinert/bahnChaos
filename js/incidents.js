@@ -3,15 +3,28 @@ import { haversineKm } from './network.js';
 
 // duration: [min, max] in Minuten. weight: relative Häufigkeit bei Zufallsereignissen.
 // Alle Werte sind Modellannahmen.
+// target: edge = ein Abschnitt (am Bahnhof: alle angrenzenden), station = alle Abschnitte am Bahnhof (Bahnhof gesperrt),
+// area = alle Abschnitte im Radius radiusKm, davon blockShare gesperrt, train = ein Zug.
+// singleTrack: ein Gleis gesperrt, der Abschnitt wird auf ganzer Länge eingleisig befahren; ist er schon
+// überwiegend eingleisig (SINGLE_TRACK_BLOCK_SHARE), ist er ganz gesperrt.
 export const INCIDENT_TYPES = {
   signal: { label: 'Signalstörung', target: 'edge', weight: 3, duration: [30, 120], effect: { headwayFactor: 4, speedFactor: 0.6 } },
-  switch: { label: 'Weichenstörung', target: 'edge', weight: 3, duration: [20, 90], effect: { blocked: true } },
+  switch: { label: 'Weichenstörung', target: 'station', weight: 3, duration: [20, 90], effect: { blocked: true } },
   works: { label: 'Baustelle', target: 'edge', weight: 1, duration: [120, 480], effect: { speedFactor: 0.5 } },
-  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 2, duration: [30, 120], effect: { blocked: true } },
+  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 2, duration: [30, 120], effect: { singleTrack: true } },
   storm: { label: 'Unwetter', target: 'area', weight: 0.5, duration: [60, 240], radiusKm: 80, blockShare: 0.3, effect: { speedFactor: 0.5 } },
+  interlocking: { label: 'Stellwerksausfall', target: 'area', weight: 0.5, duration: [60, 240], radiusKm: 15, blockShare: 1, effect: { blocked: true } },
   cancel: { label: 'Zugausfall', target: 'train', weight: 2 },
   late: { label: 'Verspäteter Zug', target: 'train', weight: 4, duration: [10, 30] }
 };
+
+export const SINGLE_TRACK_BLOCK_SHARE = 0.5;
+
+function edgeEffect(edge, effect) {
+  if (!effect.singleTrack) return effect;
+  const single = edge.singleTrack.reduce((sum, s) => sum + s.end - s.start, 0);
+  return single >= SINGLE_TRACK_BLOCK_SHARE * edge.km ? { blocked: true } : effect;
+}
 
 function pick(rng, list) {
   return list[Math.floor(rng() * list.length)];
@@ -32,7 +45,7 @@ function edgeWithin(edge, center, radiusKm) {
 }
 
 // target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train: id } für Zugereignisse,
-// { station } für alle Ereignistypen (Strecke: alle Abschnitte am Bahnhof, Unwetter: um den Bahnhof,
+// { station } für alle Ereignistypen (Strecke und Bahnhof: alle Abschnitte am Bahnhof, Bereich: um den Bahnhof,
 // Zug: ein Zug am Bahnhof oder auf einem angrenzenden Abschnitt).
 // Ohne target wird zufällig gewählt. Gibt das Ereignis zurück oder null, wenn kein Ziel existiert.
 // Zufallsziele verbrauchen unabhängig vom Netzzustand gleich viele Zufallszahlen. So erzeugt derselbe
@@ -51,15 +64,16 @@ export function createIncident(sim, typeKey, target = {}, rng = sim.rng) {
   };
 
   const station = target.station ? network.stationById.get(target.station) : null;
-  if (def.target === 'edge' && station) {
+  if ((def.target === 'edge' && station) || def.target === 'station') {
+    const s = station ?? pick(rng, network.stations);
     for (const edge of network.edges) {
-      if (edge.a === station.id || edge.b === station.id) incident.edges.push({ edge: edge.index, effect: def.effect });
+      if (edge.a === s.id || edge.b === s.id) incident.edges.push({ edge: edge.index, effect: edgeEffect(edge, def.effect) });
     }
-    incident.place = station.name;
-    incident.station = station.id;
+    incident.place = s.name;
+    incident.station = s.id;
   } else if (def.target === 'edge') {
     const edge = network.edges[target.edge ?? Math.floor(rng() * network.edges.length)];
-    incident.edges.push({ edge: edge.index, effect: def.effect });
+    incident.edges.push({ edge: edge.index, effect: edgeEffect(edge, def.effect) });
     incident.place = `${network.stationById.get(edge.a).name} – ${network.stationById.get(edge.b).name}`;
   } else if (def.target === 'area') {
     const center = station ?? (target.lat !== undefined ? target : pick(rng, network.stations));
@@ -107,7 +121,10 @@ export function spawnRandomIncident(sim) {
 // Setzt die Streckenzustände aus allen zum Zeitpunkt t aktiven Ereignissen zusammen.
 // *By: id der Störung mit der stärksten Wirkung (für die Zuordnung von Verspätungen),
 // blockedUntil: spätestes Ende der sperrenden Störungen.
+// singleTrack: eingleisiger Engpass über den ganzen Abschnitt, solange eine Störung ihn verlangt. Züge, die bei
+// Beginn schon auf dem Abschnitt sind, fahren zu Ende; erst danach wird der Engpass richtungsweise freigegeben.
 export function applyIncidentEffects(sim) {
+  const singleBy = new Map(); // Abschnitt → id der Störung mit eingleisigem Betrieb
   for (const es of sim.edgeState) {
     es.speedFactor = 1;
     es.headwayFactor = 1;
@@ -136,6 +153,18 @@ export function applyIncidentEffects(sim) {
           es.blockedBy = incident.id;
         }
       }
+      if (effect.singleTrack === true) singleBy.set(edge, incident.id);
     }
   }
+  sim.edgeState.forEach((es, e) => {
+    const incident = singleBy.get(e);
+    if (incident === undefined) es.singleTrack = null;
+    else if (es.singleTrack) es.singleTrack.incident = incident;
+    else {
+      es.singleTrack = {
+        start: 0, end: sim.network.edges[e].km, dir: -1, inside: [...es.queues[0], ...es.queues[1]],
+        deniedAt: [-Infinity, -Infinity], incident
+      };
+    }
+  });
 }

@@ -81,7 +81,8 @@ export function buildTrip(network, trip, type) {
 
 // Zugfahrten eines Tages (day = 0, 1, …) aus den Vorlagen, sortiert nach Abfahrt. Fahrten, die vor from
 // beginnen, entfallen (Simulationsbeginn; sie wären sonst bei Start alle verspätet).
-export function generateTrains(templates, day, from = -Infinity) {
+// turnBuffer: Mindestpuffer in Minuten, den ein Umlauf über die Wendezeit hinaus haben muss (siehe linkVehicles).
+export function generateTrains(templates, day, from = -Infinity, turnBuffer = 0) {
   const trains = [];
   for (const tpl of templates) {
     const shift = day * DAY;
@@ -110,7 +111,7 @@ export function generateTrains(templates, day, from = -Infinity) {
     });
   }
   trains.sort((x, y) => x.dep[0] - y.dep[0]);
-  linkVehicles(trains);
+  linkVehicles(trains, turnBuffer);
   linkConnections(trains);
   return trains;
 }
@@ -152,14 +153,16 @@ function linkConnections(trains) {
 // ihr Fahrzeug an die früheste noch freie Fahrt derselben Linie, die am Endbahnhof frühestens die Wendezeit
 // und höchstens MAX_TURN_GAP Minuten nach der Planankunft beginnt. Sonst beginnt die Fahrt mit einem Fahrzeug
 // aus der Abstellung. Keine Umläufe über Nacht.
-function linkVehicles(trains) {
+// turnBuffer verlangt zusätzlich so viele Minuten Puffer; kürzere Wenden bekommen ein eigenes Fahrzeug
+// (Maßnahme „mehr Wendezeit“ bei festem Fahrplan, kostet Fahrzeuge).
+function linkVehicles(trains, turnBuffer) {
   const starts = new Map(); // Linie|Bahnhof → Fahrten nach Abfahrt
   for (const tr of trains) {
     const key = `${tr.line}|${tr.nodes[0].station}`;
     if (!starts.has(key)) starts.set(key, []);
     starts.get(key).push(tr);
   }
-  const ends = trains.map((tr) => ({ tr, ready: tr.arr[tr.arr.length - 1] + TRAIN_TYPES[tr.type].turnaround }))
+  const ends = trains.map((tr) => ({ tr, ready: tr.arr[tr.arr.length - 1] + TRAIN_TYPES[tr.type].turnaround + turnBuffer }))
     .sort((x, y) => x.ready - y.ready);
   const next = new Map(); // Linie|Bahnhof → Index der ersten noch möglichen Abfahrt
   for (const { tr, ready } of ends) {
@@ -170,7 +173,7 @@ function linkVehicles(trains) {
     while (k < list.length && list[k].dep[0] < ready) k++;
     next.set(key, k);
     while (k < list.length && list[k].vehicleFrom) k++;
-    if (k === list.length || list[k].dep[0] > ready + MAX_TURN_GAP) continue;
+    if (k === list.length || list[k].dep[0] > ready - turnBuffer + MAX_TURN_GAP) continue;
     list[k].vehicleFrom = tr;
     tr.vehicleTo = list[k];
   }

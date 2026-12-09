@@ -8,6 +8,11 @@ import { applyConfig, resolveScenario, describeConfig, DEFAULT_CONFIG } from './
 import { COMPARE_METRICS } from './compare.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
+// Fahrplan je Linie: Fahrplandaten, Ausdünnung (Anteil der Fahrten) oder fester Takt (Minuten).
+const LINE_PLANS = [
+  ['plan', 'Fahrplan'], ['share:0.75', '75 %'], ['share:0.5', '50 %'], ['share:0.25', '25 %'],
+  ['interval:15', 'Takt 15'], ['interval:30', 'Takt 30'], ['interval:60', 'Takt 60'], ['interval:120', 'Takt 120']
+];
 const SCENARIOS_KEY = 'bahnchaos.scenarios';
 const START = 5 * 60; // Simulationsbeginn Tag 1, 05:00
 const STATUS_INTERVAL_MS = 500; // Farben, Kennzahlen und Lagebild seltener als Zugpositionen aktualisieren
@@ -299,9 +304,10 @@ async function main() {
     const station = view.nearestStation(latlng);
     const edge = station === null ? view.nearestEdge(latlng) : null;
     const options = []; // [{ type, target, label }]
+    // where: Ortsangabe, für Bereichsereignisse mit dem Radius des Typs.
     const add = (types, target, where) => {
       for (const [type, def] of Object.entries(INCIDENT_TYPES)) {
-        if (types.includes(def.target)) options.push({ type, target, label: `${def.label} ${where}` });
+        if (types.includes(def.target)) options.push({ type, target, label: `${def.label} ${typeof where === 'function' ? where(def) : where}` });
       }
     };
     const box = el('div', 'map-popup');
@@ -313,15 +319,16 @@ async function main() {
     if (station !== null) {
       const name = network.stationById.get(station).name;
       box.append(el('b', '', name));
+      add(['station'], { station }, `(Bahnhof ${name} gesperrt)`);
       add(['edge'], { station }, `(alle Strecken an ${name})`);
-      add(['area'], { station }, `(${INCIDENT_TYPES.storm.radiusKm} km um ${name})`);
+      add(['area'], { station }, (def) => `(${def.radiusKm} km um ${name})`);
     } else if (edge !== null) {
       const e = network.edges[edge];
       const where = `${network.stationById.get(e.a).name} – ${network.stationById.get(e.b).name}`;
       box.append(el('b', '', where));
       add(['edge'], { edge }, `(${where})`);
     }
-    if (station === null) add(['area'], { lat: latlng.lat, lon: latlng.lng }, `(${INCIDENT_TYPES.storm.radiusKm} km um diesen Ort)`);
+    if (station === null) add(['area'], { lat: latlng.lat, lon: latlng.lng }, (def) => `(${def.radiusKm} km um diesen Ort)`);
     if (!train && station === null && edge === null) box.append(el('b', '', `${fmt(latlng.lat, 2)}° N, ${fmt(latlng.lng, 2)}° O`));
 
     const choice = document.createElement('select');
@@ -373,6 +380,8 @@ async function main() {
 
   const sliders = {
     keepShare: { el: 'keep', label: (v) => `${fmt(v * 100)} %` },
+    runReserve: { el: 'runreserve', label: (v) => `+${fmt(v * 100)} %` },
+    turnBuffer: { el: 'turnbuffer', label: (v) => `${fmt(v)} min` },
     headway: { el: 'headway', label: (v) => `${fmt(v, 1)} min` },
     speedFactor: { el: 'speedfactor', label: (v) => `${fmt(v * 100)} %` },
     connectionWait: { el: 'connectionwait', label: (v) => (v ? `bis ${fmt(v)} min` : 'keine') }
@@ -384,19 +393,35 @@ async function main() {
       $(`${s.el}-label`).textContent = s.label(settings.config[key]);
     }
     for (const [key, id] of Object.entries(checks)) $(id).checked = settings.config[key];
-    const d = describeConfig(built.network, built.trips, base);
+    const d = describeConfig(built.network, built.trips, base, built.turnBuffer);
     const trips = built.trips.length;
     $('infra-summary').textContent =
-      `Streckennetz erhalten ${pct(d.networkShare)} · Halte ${d.stops}/${d.totalStations} · Linien ${d.lines}/${d.totalLines} · ${fmt(trips)} Fahrten/Tag`;
+      `Streckennetz erhalten ${pct(d.networkShare)} · Halte ${d.stops}/${d.totalStations} · Linien ${d.lines}/${d.totalLines} · ${fmt(trips)} Fahrten/Tag · ${fmt(d.vehicles)} Fahrzeuge`;
     const disabled = new Set(settings.config.disabledLines);
+    const { lineShare, lineInterval } = settings.config;
     $('line-list').replaceChildren(...baseLines.map((l) => {
+      const row = el('div', 'line-row');
       const label = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = !disabled.has(l.id);
       box.addEventListener('change', () => changeConfig({ disabledLines: toggle(settings.config.disabledLines, l.id) }));
       label.append(box, ` ${l.name}`);
-      return label;
+      const plan = document.createElement('select');
+      plan.append(...LINE_PLANS.map(([value, text]) => new Option(text, value)));
+      plan.value = lineInterval[l.id] ? `interval:${lineInterval[l.id]}` : lineShare[l.id] ? `share:${lineShare[l.id]}` : 'plan';
+      plan.addEventListener('change', () => {
+        const [kind, value] = plan.value.split(':');
+        const share = { ...settings.config.lineShare };
+        const interval = { ...settings.config.lineInterval };
+        delete share[l.id];
+        delete interval[l.id];
+        if (kind === 'share') share[l.id] = Number(value);
+        if (kind === 'interval') interval[l.id] = Number(value);
+        changeConfig({ lineShare: share, lineInterval: interval });
+      });
+      row.append(label, plan);
+      return row;
     }));
     renderScenarioLists();
   }

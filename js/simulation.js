@@ -32,11 +32,13 @@ export const REROUTE_MARGIN = 10;
 export class Simulation {
   // trips: Fahrtvorlagen (applyConfig bzw. buildTrip). Fahrten, die vor start beginnen, entfallen.
   // manual: [{ t, type, target }] manuell ausgelöste Störungen, die zum Zeitpunkt t eintreten.
+  // turnBuffer: Mindestpuffer der Umläufe (siehe generateTrains).
   constructor({
     network, trips, seed = 1, start = 5 * 60, randomIncidentsPerHour = 0,
-    headway = HEADWAY_MIN, connectionWait = CONNECTION_WAIT, reroute = true, manual = []
+    headway = HEADWAY_MIN, connectionWait = CONNECTION_WAIT, reroute = true, manual = [], turnBuffer = 0
   }) {
     this.headway = headway;
+    this.turnBuffer = turnBuffer;
     this.connectionWait = connectionWait;
     this.reroute = reroute;
     this.network = network;
@@ -61,6 +63,7 @@ export class Simulation {
       headwayFactor: 1,
       blocked: false,
       single: edge.singleTrack.map((x) => ({ ...x, dir: -1, inside: [], deniedAt: [-Infinity, -Infinity] })),
+      singleTrack: null, // eingleisiger Betrieb wegen Störung (siehe applyIncidentEffects), ersetzt single
       history: [] // { t, delay } beim Verlassen des Abschnitts
     }));
     this.stationHistory = new Map(network.stations.map((s) => [s.id, []]));
@@ -79,7 +82,7 @@ export class Simulation {
     }
     while (this.generatedUntilDay < Math.floor((t + 60) / DAY)) {
       this.generatedUntilDay += 1;
-      this.pending.push(...generateTrains(this.trips, this.generatedUntilDay, this.start));
+      this.pending.push(...generateTrains(this.trips, this.generatedUntilDay, this.start, this.turnBuffer));
       this.pending.sort((x, y) => x.dep[0] - y.dep[0]);
     }
     while (this.pending.length && this.pending[0].dep[0] <= t) {
@@ -233,6 +236,7 @@ export class Simulation {
           const free = (v * DT) / 60;
           let advance = free;
           let blocker = null;
+          let blockedBy = null; // Störung, deren eingleisiger Betrieb den Zug aufhält
           if (leader && leader.pos - GAP_KM - tr.pos < advance) {
             advance = Math.max(0, leader.pos - GAP_KM - tr.pos);
             blocker = leader;
@@ -241,10 +245,11 @@ export class Simulation {
           if (single && single.limit < advance) {
             advance = single.limit;
             blocker = single.by;
+            blockedBy = single.incident ?? null;
           }
           const cause = held ? tr.holdBy : es.blocked ? es.blockedBy : es.slowBy;
           this.lose(tr, ((ideal - free) / ideal) * DT, { incident: cause });
-          this.lose(tr, ((free - advance) / ideal) * DT, { train: blocker });
+          this.lose(tr, ((free - advance) / ideal) * DT, blockedBy ? { incident: blockedBy } : { train: blocker });
           tr.pos += advance;
           this.releaseSingleTrack(edge, dir, tr);
           leader = tr;
@@ -257,11 +262,13 @@ export class Simulation {
   }
 
   // Eingleisige Engpässe vor dem Zug: Einfahrt nur, wenn leer oder in eigener Richtung belegt und kein
-  // Gegenzug wartet. Gibt { limit, by } zurück, wenn der Zug vor einem Engpass halten muss, sonst null.
+  // Gegenzug wartet. Gibt { limit, by, incident } zurück, wenn der Zug vor einem Engpass halten muss, sonst null.
+  // incident: Störung, wenn der Engpass aus ihr entsteht (Wartezeit ist dann Primärverspätung).
   singleTrackLimit(es, edge, dir, tr, advance, t) {
-    const n = es.single.length;
+    const segments = es.singleTrack ? [es.singleTrack] : es.single;
+    const n = segments.length;
     for (let k = 0; k < n; k++) {
-      const s = es.single[dir === 0 ? k : n - 1 - k]; // in Fahrtrichtung geordnet
+      const s = segments[dir === 0 ? k : n - 1 - k]; // in Fahrtrichtung geordnet
       const start = dir === 0 ? s.start : edge.km - s.end;
       const end = dir === 0 ? s.end : edge.km - s.start;
       if (end <= tr.pos || s.inside.includes(tr)) continue;
@@ -273,13 +280,14 @@ export class Simulation {
         continue;
       }
       s.deniedAt[dir] = t;
-      return { limit: Math.max(0, start - tr.pos), by: s.inside[s.inside.length - 1] };
+      return { limit: Math.max(0, start - tr.pos), by: s.inside[s.inside.length - 1], incident: s.incident };
     }
     return null;
   }
 
   releaseSingleTrack(edge, dir, tr) {
-    for (const s of this.edgeState[edge.index].single) {
+    const es = this.edgeState[edge.index];
+    for (const s of es.singleTrack ? [...es.single, es.singleTrack] : es.single) {
       const end = dir === 0 ? s.end : edge.km - s.start;
       if (tr.pos >= end && s.inside.includes(tr)) s.inside = s.inside.filter((x) => x !== tr);
     }
@@ -316,7 +324,7 @@ export class Simulation {
       const leg = tr.legs[tr.i];
       const es = this.edgeState[leg.edge];
       es.queues[leg.dir] = es.queues[leg.dir].filter((x) => x !== tr);
-      for (const s of es.single) s.inside = s.inside.filter((x) => x !== tr);
+      for (const s of es.singleTrack ? [...es.single, es.singleTrack] : es.single) s.inside = s.inside.filter((x) => x !== tr);
     }
     tr.state = 'cancelled';
     this.stats.cancelled += 1;

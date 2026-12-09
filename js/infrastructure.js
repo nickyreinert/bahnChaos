@@ -1,7 +1,7 @@
 // Infrastruktur-Stellschrauben: aus Basisdaten und Konfiguration entstehen Netz und Fahrten
 // für die Simulation. Die Basisdaten bleiben unverändert.
 import { buildNetwork, edgeKeys } from './network.js';
-import { buildTrip, runMinutes, RUNNING_RESERVE } from './trains.js';
+import { buildTrip, runMinutes, generateTrains, RUNNING_RESERVE } from './trains.js';
 import { HEADWAY_MIN, CONNECTION_WAIT } from './simulation.js';
 import { shortestPath } from './routing.js';
 
@@ -10,6 +10,10 @@ export const REROUTE_MAX_FACTOR = 2;
 
 // closedEdges: stillgelegte Abschnitte (Schlüssel aus edgeKeys), closedStations: Bahnhöfe ohne Halt,
 // disabledLines: entfernte Linien, keepShare: Anteil gefahrener Fahrten,
+// lineShare: { Linie: Anteil } ersetzt keepShare für einzelne Linien,
+// lineInterval: { Linie: Minuten } Linie im festen Takt auf ihrer Hauptrelation (ersetzt die Fahrten der Linie),
+// runReserve: zusätzliche Fahrzeitreserve als Anteil der planmäßigen Fahrzeit zwischen den Halten,
+// turnBuffer: Mindestpuffer der Umläufe in Minuten über die Wendezeit hinaus (kürzere Wenden: eigenes Fahrzeug),
 // headway: Mindestzugfolgezeit in min, speedFactor: Faktor auf alle Streckengeschwindigkeiten,
 // connectionWait: maximale Wartezeit auf verspätete Zubringer in min,
 // reroute: Züge weichen gesperrten Abschnitten (Störung) aus, wenn ein Umweg schneller ist,
@@ -19,6 +23,10 @@ export const DEFAULT_CONFIG = {
   closedStations: [],
   disabledLines: [],
   keepShare: 1,
+  lineShare: {},
+  lineInterval: {},
+  runReserve: 0,
+  turnBuffer: 0,
   headway: HEADWAY_MIN,
   speedFactor: 1,
   connectionWait: CONNECTION_WAIT,
@@ -43,10 +51,16 @@ export function resolveScenario(scenario, base) {
   return config;
 }
 
-// base: { stations, routes, geometry, lines, trips }. Gibt { network, lines, trips, headway, connectionWait, reroute }
-// zurück; trips sind Vorlagen (siehe buildTrip) für generateTrains.
-// Ausdünnung: je Linie, Start- und Zielbahnhof fährt der Anteil keepShare der Fahrten, gleichmäßig über den Tag
-// (Fahrt k fährt, wenn floor(k·keep) ≠ floor((k−1)·keep)).
+// base: { stations, routes, geometry, lines, trips }. Gibt { network, lines, trips, headway, connectionWait, reroute,
+// turnBuffer } zurück; trips sind Vorlagen (siehe buildTrip) für generateTrains.
+// Ausdünnung: je Linie, Start- und Zielbahnhof fährt der Anteil keepShare (bzw. lineShare der Linie) der Fahrten,
+// gleichmäßig über den Tag (Fahrt k fährt, wenn floor(k·keep) ≠ floor((k−1)·keep)).
+// Takt (lineInterval): Hauptrelation der Linie = Start und Ziel mit den meisten Fahrten (bei Gleichstand die mit
+// den meisten Knoten), in beiden Richtungen, soweit vorhanden. Muster je Richtung: Fahrt mit dem häufigsten Laufweg,
+// zeitlich verschoben im Abstand des Takts von der ersten bis zur letzten Abfahrt der Linie. Andere Relationen
+// der Linie entfallen. Keine Ausdünnung.
+// Fahrzeitreserve: jede Fahrzeit zwischen zwei Knoten wird um den Anteil runReserve länger, alle folgenden
+// Planzeiten verschieben sich entsprechend; Haltezeiten bleiben.
 // Bahnhöfe ohne Halt werden ohne Haltezeit durchfahren; als Endpunkt einer Fahrt halten sie weiter.
 // Stillgelegte Abschnitte teilen eine Fahrt in Teilstücke mit unveränderten Planzeiten. Mit rerouteClosed fährt
 // sie stattdessen den schnellsten Umweg ohne Halt, sofern er höchstens REROUTE_MAX_FACTOR-mal so lange dauert
@@ -59,11 +73,11 @@ export function applyConfig(base, config) {
   const disabled = new Set(config.disabledLines);
   const typeOf = new Map(base.lines.map((l) => [l.id, l.type]));
 
-  const groups = new Map(); // Linie|Start|Ziel → Vorlagen
+  const groups = new Map(); // Linie|Start|Ziel → Vorlagen; Taktlinien: Linie → Vorlagen
   for (const trip of base.trips) {
     if (disabled.has(trip.line)) continue;
     const tpl = buildTrip(network, trip, typeOf.get(trip.line));
-    const key = `${tpl.line}|${tpl.nodes[0].station}|${tpl.nodes[tpl.nodes.length - 1].station}`;
+    const key = config.lineInterval?.[tpl.line] ? tpl.line : `${tpl.line}|${relation(tpl)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(tpl);
   }
@@ -71,8 +85,14 @@ export function applyConfig(base, config) {
   const trips = [];
   for (const list of groups.values()) {
     list.sort((x, y) => x.dep[0] - y.dep[0]);
-    list.forEach((tpl, k) => {
-      if (Math.floor(k * config.keepShare) === Math.floor((k - 1) * config.keepShare)) return;
+    const line = list[0].line;
+    const interval = config.lineInterval?.[line];
+    const keep = config.lineShare?.[line] ?? config.keepShare;
+    const selected = interval
+      ? atInterval(list, interval)
+      : list.filter((_, k) => Math.floor(k * keep) !== Math.floor((k - 1) * keep));
+    selected.forEach((plan) => {
+      const tpl = withReserve(plan, config.runReserve ?? 0);
       for (let i = 1; i < tpl.nodes.length - 1; i++) {
         if (tpl.nodes[i].stop && noStop.has(tpl.nodes[i].station)) {
           tpl.nodes[i].stop = false;
@@ -89,8 +109,61 @@ export function applyConfig(base, config) {
     trips,
     headway: config.headway,
     connectionWait: config.connectionWait,
-    reroute: config.reroute
+    reroute: config.reroute,
+    turnBuffer: config.turnBuffer ?? 0
   };
+}
+
+const relation = (tpl) => `${tpl.nodes[0].station}|${tpl.nodes[tpl.nodes.length - 1].station}`;
+
+// Häufigstes Element nach key; bei Gleichstand das erste mit dem größten tie-Wert.
+function mostFrequent(list, key, tie) {
+  const count = new Map();
+  for (const x of list) count.set(key(x), (count.get(key(x)) ?? 0) + 1);
+  return list.reduce((best, x) => {
+    const d = count.get(key(x)) - count.get(key(best));
+    return d > 0 || (d === 0 && tie(x) > tie(best)) ? x : best;
+  });
+}
+
+// Takt einer Linie (alle Vorlagen der Linie, nach Abfahrt sortiert), siehe applyConfig.
+function atInterval(list, interval) {
+  const main = mostFrequent(list, relation, (tpl) => tpl.nodes.length);
+  const [from, to] = relation(main).split('|');
+  const first = list[0].dep[0];
+  const last = list[list.length - 1].dep[0];
+  const signature = (tpl) => tpl.nodes.map((n) => (n.stop ? n.station : `-${n.station}`)).join(' ');
+  const result = [];
+  for (const rel of new Set([`${from}|${to}`, `${to}|${from}`])) {
+    const candidates = list.filter((tpl) => relation(tpl) === rel);
+    if (!candidates.length) continue;
+    const pattern = mostFrequent(candidates, signature, () => 0);
+    for (let k = 0; first + k * interval <= last; k++) {
+      const shift = first + k * interval - pattern.dep[0];
+      result.push({
+        ...pattern,
+        id: `${pattern.id}~${k}`,
+        nodes: pattern.nodes.map((n) => ({ ...n })),
+        arr: pattern.arr.map((x) => x + shift),
+        dep: pattern.dep.map((x) => x + shift)
+      });
+    }
+  }
+  return result;
+}
+
+// Planzeiten mit zusätzlicher Fahrzeitreserve (Anteil der Fahrzeit zwischen zwei Knoten).
+function withReserve(tpl, reserve) {
+  if (!reserve) return tpl;
+  const arr = [...tpl.arr];
+  const dep = [...tpl.dep];
+  let shift = 0;
+  for (let i = 1; i < arr.length; i++) {
+    shift += (tpl.arr[i] - tpl.dep[i - 1]) * reserve;
+    arr[i] += shift;
+    dep[i] += shift;
+  }
+  return { ...tpl, arr, dep };
 }
 
 // Stillgelegte Abschnitte durch den schnellsten offenen Umweg ersetzen (Durchfahrten, Planzeiten mit Reserve).
@@ -144,8 +217,9 @@ function splitAtClosed(network, tpl) {
   }));
 }
 
-// Kennzahlen der Konfiguration: Anteil erhaltener Streckenkilometer, Halte, Linien.
-export function describeConfig(network, trips, base) {
+// Kennzahlen der Konfiguration: Anteil erhaltener Streckenkilometer, Halte, Linien,
+// Fahrzeuge (Umläufe eines Tages, siehe generateTrains).
+export function describeConfig(network, trips, base, turnBuffer = 0) {
   const totalKm = network.edges.reduce((s, e) => s + e.km, 0);
   const openKm = network.edges.filter((e) => !e.closed).reduce((s, e) => s + e.km, 0);
   const stopping = new Set();
@@ -155,6 +229,7 @@ export function describeConfig(network, trips, base) {
     stops: stopping.size,
     totalStations: base.stations.length,
     lines: new Set(trips.map((t) => t.line)).size,
-    totalLines: base.lines.length
+    totalLines: base.lines.length,
+    vehicles: generateTrains(trips, 0, -Infinity, turnBuffer).filter((tr) => !tr.vehicleFrom).length
   };
 }

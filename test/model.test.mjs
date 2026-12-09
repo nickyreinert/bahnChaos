@@ -6,7 +6,7 @@ import { Simulation, DT } from '../js/simulation.js';
 import { createIncident } from '../js/incidents.js';
 import { computeMetrics } from '../js/metrics.js';
 import { applyConfig, DEFAULT_CONFIG } from '../js/infrastructure.js';
-import { templates, plannedTrip, readBase } from './helpers.mjs';
+import { templates, plannedTrip, readBase, blockEdge } from './helpers.mjs';
 
 // Dreieck A – B – C mit direkter Verbindung A – C (90 km). Alle Abschnitte 160 km/h.
 const stations = [
@@ -88,7 +88,7 @@ test('Umleitung um einen lange gesperrten Abschnitt', () => {
   const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'C'], 360)]) });
   const finished = done(sim);
   sim.run(6 * 60 - DT);
-  const inc = createIncident(sim, 'switch', { edge: 2 });
+  const inc = blockEdge(sim, 2);
   inc.end = sim.t + 120;
   sim.run(9 * 60);
   const tr = finished[0];
@@ -104,7 +104,7 @@ test('ohne Umleitung wartet der Zug die Sperrung ab', () => {
   const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'C'], 360)]), reroute: false });
   const finished = done(sim);
   sim.run(6 * 60 - DT);
-  createIncident(sim, 'switch', { edge: 2 }).end = sim.t + 120;
+  blockEdge(sim, 2).end = sim.t + 120;
   sim.run(10 * 60);
   assert.deepEqual(finished[0].nodes.map((n) => n.station), ['A', 'C']);
 });
