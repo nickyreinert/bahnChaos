@@ -7,6 +7,8 @@
 // 4. Eine Fahrt beginnt erst, wenn ihr Fahrzeug aus der Vorfahrt angekommen und gewendet ist (Umlauf).
 // 5. Eingleisige Engpässe: Ein Zug fährt nur ein, wenn kein Gegenzug darin ist.
 // 6. Anschlüsse: Ein Zug wartet bis zu connectionWait Minuten auf verspätete Zubringer.
+// 7. Disposition: Wartet ein Zug DISPATCH_WAIT Minuten an einem Bahnhof vor einem gesperrten Abschnitt ohne Umweg,
+//    endet er dort (am ersten Bahnhof: fällt ganz aus); die Folgefahrt seines Fahrzeugs bekommt ein Ersatzfahrzeug.
 // Wartet ein Zug wegen einer Störung, zählt das als Primärverspätung.
 // Wartet er wegen eines anderen Zuges, zählt das als Folgeverspätung.
 //
@@ -28,6 +30,9 @@ export const HISTORY_WINDOW = 60; // Minuten, über die Strecken- und Bahnhofszu
 export const RECOVERED_BELOW = 2;
 // Umleitung um einen gesperrten Abschnitt nur, wenn sie mindestens so viele Minuten spart. Modellannahme.
 export const REROUTE_MARGIN = 10;
+// Wartezeit vor einem gesperrten Abschnitt, nach der ein Zug vorzeitig endet. Modellannahme: eine feste Grenze
+// der Disposition ist nicht veröffentlicht.
+export const DISPATCH_WAIT = 60;
 
 export class Simulation {
   // trips: Fahrtvorlagen (applyConfig bzw. buildTrip). Fahrten, die vor start beginnen, entfallen.
@@ -68,7 +73,9 @@ export class Simulation {
     }));
     this.stationHistory = new Map(network.stations.map((s) => [s.id, []]));
     this.stats = {
-      started: 0, arrivals: 0, punctualArrivals: 0, arrivalDelaySum: 0, completed: 0, cancelled: 0,
+      started: 0, arrivals: 0, punctualArrivals: 0, arrivalDelaySum: 0, completed: 0,
+      cancelled: 0, // ausgefallene Züge, ganz oder teilweise
+      shortened: 0, // davon vorzeitig beendet (Teilausfall, siehe DISPATCH_WAIT)
       lostPrimary: 0, lostSecondary: 0, affectedStations: new Set(), // Bahnhöfe mit mindestens einer Ankunft ≥ PUNCTUAL_LIMIT
       connections: 0, lostConnections: 0, rerouted: 0
     };
@@ -145,6 +152,11 @@ export class Simulation {
       if (es.blocked && this.reroute && tr.rerouteChecked !== tr.i) {
         tr.rerouteChecked = tr.i;
         if (this.detour(tr, t, es)) es = this.edgeState[tr.legs[tr.i].edge];
+      }
+      if (es.blocked && t - Math.max(tr.dep[tr.i], tr.readyAt) >= DISPATCH_WAIT) {
+        if (tr.i > 0) this.stats.shortened += 1;
+        this.cancelTrain(tr);
+        continue;
       }
       const leg = tr.legs[tr.i];
       const blocker = this.entryBlocker(es, leg.dir, t);

@@ -104,7 +104,7 @@ test('ohne Umleitung wartet der Zug die Sperrung ab', () => {
   const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'C'], 360)]), reroute: false });
   const finished = done(sim);
   sim.run(6 * 60 - DT);
-  blockEdge(sim, 2).end = sim.t + 120;
+  blockEdge(sim, 2).end = sim.t + 50; // kürzer als DISPATCH_WAIT, sonst endet der Zug vorzeitig
   sim.run(10 * 60);
   assert.deepEqual(finished[0].nodes.map((n) => n.station), ['A', 'C']);
 });

@@ -163,8 +163,8 @@
       <section class="feed">
         <h2>Lagebild</h2>
         <div class="stats">
-          <div title="Ankünfte an Halten mit weniger als 6 min Verspätung"><span>Pünktlichkeit</span><b id="m-punctuality">–</b></div>
-          <div><span>Zugausfälle</span><b id="m-cancelled">–</b></div>
+          <div title="Ankünfte an Halten mit weniger als 6 min Verspätung, alle seit Tag 1, 05:00. Der Verlauf zeigt die letzten 60 min und 24 h."><span>Pünktlichkeit gesamt</span><b id="m-punctuality">–</b></div>
+          <div title="Ganz oder teilweise ausgefallene Züge. Teilweise: nach 60 min Warten vor einer Sperrung ohne Umweg vorzeitig beendet."><span>Zugausfälle</span><b id="m-cancelled">–</b></div>
           <div title="Verpasste Umstiege (Anteil an allen geplanten)"><span>Anschlussverluste</span><b id="m-connections">–</b></div>
           <div title="Züge, die um einen gesperrten Abschnitt umgeleitet wurden"><span>Umleitungen</span><b id="m-rerouted">–</b></div>
           <div title="Anteil nicht gesperrter Abschnitte (ohne stillgelegte)"><span>Netzverfügbarkeit</span><b id="m-availability">–</b></div>
@@ -173,7 +173,7 @@
           <div title="Zeit vom Ende einer Störung, bis kein Zug mehr ≥ 2 min Verspätung aus ihr trägt. Nur Störungen mit betroffenen Zügen; nicht erholte mit bisheriger Dauer."><span>Ø Erholung</span><b id="m-recovery">–</b></div>
         </div>
         <details class="history" id="history" open>
-          <summary>Verlauf seit Tag 1, 05:00</summary>
+          <summary>Verlauf <span id="history-since"></span></summary>
           <label class="chart-step">Auflösung
             <select id="chart-step">
               <option value="auto">automatisch</option>

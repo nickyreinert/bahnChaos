@@ -84,6 +84,24 @@ test('Rückfahrt wartet auf verspätetes Fahrzeug der Hinfahrt (Umlauf)', () => 
   assert.equal(back.lostPrimary, 0);
 });
 
+test('Disposition: Zug endet nach DISPATCH_WAIT vor gesperrtem Abschnitt, Folgefahrt mit Ersatzfahrzeug', () => {
+  // Hinfahrt A → C ab 06:00, Rückfahrt C → A ab 07:15 mit demselben Fahrzeug; B – C von 06:00 bis 07:40 gesperrt.
+  const sim = makeSim([line('X', 'RE', 360, ['A', 'B', 'C'], 'X'), line('Y', 'RE', 435, ['C', 'B', 'A'], 'X')]);
+  sim.run(6 * 60 - DT);
+  const inc = blockEdge(sim, 1);
+  inc.end = sim.t + 100;
+  let x = null;
+  while (sim.t < 12 * 60) {
+    x ??= sim.active.find((tr) => tr.nodes[0].station === 'A') ?? null;
+    sim.step();
+  }
+  const back = sim.lastDone.find((tr) => tr.nodes[0].station === 'C');
+  assert.equal(x.state, 'cancelled');
+  assert.equal(x.i, 1); // endet in B
+  assert.equal(sim.stats.shortened, 1);
+  assert.ok(back.arrivedAt < 9 * 60, `Rückfahrt an ${back.arrivedAt}`);
+});
+
 test('Mindestzugfolgezeit wird eingehalten', () => {
   const sim = makeSim([line('X1', 'RE', 360), line('X2', 'RE', 360)]);
   const entries = [];

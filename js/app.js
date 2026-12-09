@@ -85,6 +85,7 @@ async function main() {
   // (siehe sample). Gültig wie frames.
   let samples = [];
   let historyKey = '';
+  let chartHover = false;
   let preview = null; // während des Ziehens an der Zeitleiste gezeigtes Kartenbild
   let dragFrom = null; // Simulationszeit beim Beginn des Ziehens
   let carry = 0;
@@ -171,9 +172,11 @@ async function main() {
     const box = $('history');
     const marker = preview ? preview.t : sim.t;
     const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}|${settings.chartStep}`;
-    if (!box.open || (!force && (key === historyKey || box.matches(':hover')))) return;
+    if (!box.open || (!force && (key === historyKey || chartHover))) return;
     historyKey = key;
     const span = samples.length ? samples[samples.length - 1].t - samples[0].t : 0;
+    // Aufzeichnung beginnt neu, wenn Rate, Seed, Netz oder manuelle Störungen geändert werden.
+    $('history-since').textContent = samples.length ? `seit Tag ${Math.floor(samples[0].t / DAY) + 1}, ${formatTime(samples[0].t)}` : '';
     const resolution = settings.chartStep === 'auto' ? autoChartStep(span) : Number(settings.chartStep);
     $('chart-step').options[0].text = `automatisch (${autoChartStep(span)} min)`;
     // Gezeichnete Messpunkte: jeder resolution-te Zeitpunkt und der letzte. Werte über Zeitfenster werden vorher
@@ -299,7 +302,7 @@ async function main() {
     $('kpi-avg').textContent = `${fmt(m.avgDelay, 1)} min`;
     $('kpi-stations').textContent = fmt(m.affectedStations);
     $('m-punctuality').textContent = pct(m.punctuality);
-    $('m-cancelled').textContent = fmt(m.cancelled);
+    $('m-cancelled').textContent = m.shortened ? `${fmt(m.cancelled)} (${fmt(m.shortened)} teilw.)` : fmt(m.cancelled);
     $('m-connections').textContent = `${fmt(m.lostConnections)} · ${pct(m.connections ? m.lostConnections / m.connections : 0)}`;
     $('m-rerouted').textContent = fmt(m.rerouted);
     $('m-availability').textContent = pct(m.availability);
@@ -348,6 +351,10 @@ async function main() {
     select(null);
   });
   $('feed-list').addEventListener('toggle', renderFeed);
+  // Zeiger über den Diagrammen (nur Maus): nicht neu zeichnen, damit der Zeiger die Werte zeigen kann.
+  // Auf Touchscreens bliebe :hover nach dem Antippen hängen und die Diagramme stünden still.
+  $('history').addEventListener('pointerenter', (e) => { chartHover = e.pointerType === 'mouse'; });
+  $('history').addEventListener('pointerleave', () => { chartHover = false; });
   $('chart-step').value = String(settings.chartStep);
   $('chart-step').addEventListener('change', (e) => {
     settings.chartStep = e.target.value;
@@ -846,7 +853,8 @@ async function main() {
   }
 
   // --- Bild zum Teilen ---
-  // Sichtbarer Bildschirm als PNG, darunter eine Leiste mit Domain und Simulationszeit.
+  // Ganze Seite als PNG, darunter eine Leiste mit Domain und Simulationszeit. Bereiche, die sonst einzeln scrollen
+  // (Reiter und Lagebild am Desktop), werden im Abbild ganz ausgeklappt; die Karte behält ihre Höhe.
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -863,11 +871,16 @@ async function main() {
       if (!globalThis.html2canvas) await loadScript(SHOT_LIBRARY);
       const scale = window.devicePixelRatio || 1;
       const style = getComputedStyle(document.documentElement);
+      const mapHeight = document.querySelector('.map-wrap').offsetHeight;
       const shot = await globalThis.html2canvas(document.body, {
         backgroundColor: style.getPropertyValue('--bg').trim(), logging: false, scale,
-        x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight,
         // html2canvas zeichnet Schieberegler als Textfeld und Aufklapper als nummerierte Liste: im Abbild ersetzen.
         onclone: (doc) => {
+          doc.documentElement.style.height = 'auto';
+          doc.body.style.height = 'auto';
+          doc.querySelector('.layout').style.alignItems = 'flex-start';
+          doc.querySelector('.map-wrap').style.cssText += `;flex:1 1 auto;height:${mapHeight}px`;
+          for (const el of doc.querySelectorAll('.tab-body, .feed')) el.style.cssText += ';max-height:none;overflow:visible;flex:none';
           for (const input of doc.querySelectorAll('input[type="range"]')) {
             const share = (Number(input.value) - Number(input.min || 0)) / ((Number(input.max || 100) - Number(input.min || 0)) || 1);
             const bar = doc.createElement('div');

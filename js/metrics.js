@@ -50,6 +50,7 @@ export function computeMetrics(sim, status = computeStatus(sim)) {
     avgDelay: mean(delays) ?? 0,
     punctuality: stats.arrivals ? stats.punctualArrivals / stats.arrivals : 1,
     cancelled: stats.cancelled,
+    shortened: stats.shortened,
     affectedStations: affected,
     // Anteil der nicht stillgelegten Abschnitte, die gerade befahrbar sind.
     availability: open.length ? open.filter((i) => !sim.edgeState[i].blocked).length / open.length : 0,
