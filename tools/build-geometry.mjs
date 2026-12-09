@@ -37,7 +37,9 @@ function bandMax(text) {
 // eines anderen, nicht exakt deckungsgleich. Endpunkte werden deshalb mit allen Stützpunkten
 // im Umkreis von JOIN_KM verschmolzen. Innere Stützpunkte untereinander nie, damit kreuzende
 // Strecken ohne Verbindung getrennt bleiben.
-const JOIN_KM = 0.015;
+// 30 m: Mit 15 m blieb das Ende der NBS Erfurt – Ebensfeld (5919) von Strecke 5100 getrennt, und der Weg
+// Erfurt – Bamberg lief über eine eingleisige Nebenstrecke.
+const JOIN_KM = 0.03;
 const nodeIndex = new Map();
 const nodes = []; // { lat, lon }
 function node(lon, lat) {

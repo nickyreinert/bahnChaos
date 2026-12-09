@@ -318,10 +318,14 @@ async function main() {
     const causes = [...tr.causes].sort((a, b) => b[1] - a[1]).filter(([, m]) => m >= 0.5);
     const lines = [
       `<b>${lineLabel(tr.line)}</b>`,
-      `Fahrt ab ${formatTime(tr.dep[0])}${next > 0 ? ` · nächster Halt ${built.network.stationById.get(tr.nodes[next].station).name} (plan ${formatTime(tr.arr[next])})` : ''}`,
+      `nach ${built.network.stationById.get(tr.nodes[tr.nodes.length - 1].station).name}, ab ${built.network.stationById.get(tr.nodes[0].station).name} ${formatTime(tr.dep[0])}`,
+      next > 0 ? `nächster Halt ${built.network.stationById.get(tr.nodes[next].station).name} (plan ${formatTime(tr.arr[next])})` : '',
       `Verspätung ${fmt(delay, 1)} min`
-    ];
-    for (const [id, m] of causes) lines.push(`· ${fmt(m, 1)} min aus ${incidentTitle(sim.incidents[id - 1])}`);
+    ].filter(Boolean);
+    // Zwischen zwei Halten kann die Zuordnung die aktuelle Verspätung übersteigen (Kürzung erst am Halt).
+    const sum = causes.reduce((x, [, m]) => x + m, 0);
+    const f = sum > delay ? delay / sum : 1;
+    for (const [id, m] of causes) lines.push(`· ${fmt(m * f, 1)} min aus ${incidentTitle(sim.incidents[id - 1])}`);
     if (tr.rerouted) lines.push('umgeleitet');
     view.popup(latlng, lines.join('<br>'));
   }
@@ -474,7 +478,7 @@ async function main() {
       $('btn-compare').disabled = false;
       $('compare-status').textContent =
         `${seeds} Läufe je Szenario, 05:00–24:00, ${fmt(settings.rate, 1)} Zufallsstörungen/h` +
-        `${manual.length ? `, ${manual.length} manuelle Störungen` : ''}, gleiche Störungsfolge je Seed. Mittelwert (min–max).`;
+        `${manual.length ? `, ${manual.length} manuelle Störung${manual.length > 1 ? 'en' : ''}` : ''}, gleiche Störungsfolge je Seed. Mittelwert (min–max).`;
       renderComparison(names, data.results);
     };
     worker.onerror = (err) => {

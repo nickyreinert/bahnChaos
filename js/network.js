@@ -2,8 +2,8 @@
 
 const EARTH_RADIUS_KM = 6371;
 // Zusammenhängend eingleisige Stücke ab dieser Länge sind Engpässe (Gegenzüge schließen sich aus).
-// Kürzere eingleisige Stücke in den Daten sind überwiegend Verbindungskurven an Abzweigen, die im
-// Betrieb je Richtung getrennt liegen. Modellannahme.
+// Kürzere eingleisige Stücke liegen an Knoten und Abzweigen; vermutlich überwiegend Verbindungskurven,
+// die im Betrieb je Richtung getrennt liegen (nicht geprüft). Modellannahme.
 export const SINGLE_TRACK_MIN_KM = 5;
 
 // Richtungsunabhängiger Schlüssel eines Abschnitts, z. B. "AH|AHAR".

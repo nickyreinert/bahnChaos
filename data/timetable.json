@@ -1,7 +1,7 @@
 [
   {"id":"L01","type":"ICE","name":"Hamburg – München (über Würzburg)","route":["AH","-AHAR","-ALBG","-HU","HH","HG","FKW","FFU","NWH","NN","-MIH","MH"],"interval":120,"first":"06:00","last":"21:00","offset":[85,30]},
-  {"id":"L02","type":"ICE","name":"Hamburg – Freiburg (über Frankfurt)","route":["AH","-AHAR","-ALBG","-HU","HH","HG","FKW","FFU","-FH","FF","RM","RK","RO","RF"],"interval":120,"first":"06:00","last":"21:00","offset":[55,100]},
-  {"id":"L03","type":"ICE","name":"Berlin – Köln (über Hannover, Ruhrgebiet)","route":["BHBF","BSPA","-LS","HWOB","HH","-HM","EBIL","EHM","EDO","EBO","EE","EDG","KD","KK"],"interval":60,"first":"06:00","last":"21:00","offset":[40,5]},
+  {"id":"L02","type":"ICE","name":"Hamburg – Freiburg (über Frankfurt)","route":["AH","-AHAR","-ALBG","-HU","HH","HG","FKW","FFU","-FH","FF","RM","RK","RO","RF"],"interval":120,"first":"06:00","last":"21:00","offset":[55,115]},
+  {"id":"L03","type":"ICE","name":"Berlin – Köln (über Hannover, Ruhrgebiet)","route":["BHBF","BSPA","-LS","HWOB","HH","-HM","EBIL","EHM","EDO","EBO","EE","EDG","KD","KK"],"interval":60,"first":"06:00","last":"21:00","offset":[40,10]},
   {"id":"L04","type":"ICE","name":"Hamburg – Leipzig (über Berlin)","route":["AH","-WW","BSPA","BHBF","BPAF","LW","-LBT","LL"],"interval":60,"first":"06:00","last":"21:00","offset":[0,10]},
   {"id":"L05","type":"ICE","name":"Berlin – München (über Halle, Erfurt)","route":["BHBF","BPAF","-LW","-LBT","LH","UE","NBA","NN","MIH","MH"],"interval":60,"first":"06:00","last":"21:00","offset":[35,25]},
   {"id":"L06","type":"ICE","name":"Dresden – Frankfurt (über Leipzig, Erfurt)","route":["DH","DR","LL","-LH","UE","UEI","FFU","FH","FF"],"interval":60,"first":"06:00","last":"21:00","offset":[50,10]},
