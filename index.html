@@ -123,7 +123,20 @@
           </div>
           <label class="check"><input id="compare-manual" type="checkbox" checked> <span id="compare-manual-label">manuelle Störungen einbeziehen</span></label>
           <p class="hint" id="compare-status">Gleiche Seeds, gleiche Zufallsstörungen und gleiche manuelle Störungen in beiden Szenarien. Störungsrate wie unter „Störung“.</p>
-          <table class="compare" id="compare-table"></table>
+          <div id="compare-charts"></div>
+          <details>
+            <summary>Tabelle</summary>
+            <table class="compare" id="compare-table"></table>
+          </details>
+          <h3 class="sub">Parameterkurve</h3>
+          <p class="hint">Ein Parameter der aktuellen Konfiguration in fünf Stufen, je Stufe mehrere Läufe (Seeds 1…n). Linie = Mittelwert, Band = min–max.</p>
+          <div class="row">
+            <select id="sweep-param"></select>
+            <label>Läufe <input id="sweep-seeds" type="number" min="1" max="10" value="3"></label>
+            <button id="btn-sweep" type="button" class="primary">Rechnen</button>
+          </div>
+          <p class="hint" id="sweep-status"></p>
+          <div id="sweep-charts"></div>
         </section>
 
         <section data-tab="info" hidden>
@@ -155,6 +168,13 @@
           <div title="Verspätungsminuten aus Störungen / durch andere Züge"><span>Primär / Folge min</span><b id="m-lost">–</b></div>
           <div title="Zeit vom Ende einer Störung, bis kein Zug mehr ≥ 2 min Verspätung aus ihr trägt. Nur Störungen mit betroffenen Zügen; nicht erholte mit bisheriger Dauer."><span>Ø Erholung</span><b id="m-recovery">–</b></div>
         </div>
+        <details class="history" id="history" open>
+          <summary>Verlauf seit 05:00</summary>
+          <div class="chart-box" id="chart-punctuality"></div>
+          <div class="chart-box" id="chart-delay"></div>
+          <div class="chart-box" id="chart-incidents"></div>
+          <div class="chart-box" id="chart-network"></div>
+        </details>
         <div class="feed-head">
           <span id="feed-summary"></span>
           <button id="btn-deselect" type="button" hidden>Auswahl aufheben</button>

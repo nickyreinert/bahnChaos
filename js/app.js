@@ -6,6 +6,7 @@ import { formatTime, DAY } from './trains.js';
 import { createMap } from './map.js';
 import { applyConfig, resolveScenario, describeConfig, DEFAULT_CONFIG } from './infrastructure.js';
 import { COMPARE_METRICS } from './compare.js';
+import { lineChart, rangeChart, legend, SERIES_COLORS } from './charts.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
 // Fahrplan je Linie: Fahrplandaten, Ausdünnung (Anteil der Fahrten) oder fester Takt (Minuten).
@@ -75,6 +76,10 @@ async function main() {
   // ±SCRUB_RANGE um die aktuelle Zeit. Gültig für Konfiguration, Seed, Rate und manuelle Störungen, unter denen
   // sie entstanden; bei Änderungen verworfen.
   const frames = new Map();
+  // Verlauf für die Diagramme im Lagebild: je FRAME_STEP Minuten ein Messpunkt seit 05:00, lückenlos
+  // (siehe sample). Gültig wie frames.
+  let samples = [];
+  let historyKey = '';
   let preview = null; // während des Ziehens an der Zeitleiste gezeigtes Kartenbild
   let dragFrom = null; // Simulationszeit beim Beginn des Ziehens
   let carry = 0;
@@ -89,8 +94,8 @@ async function main() {
     const { network, trips } = built;
     stops = new Set(trips.flatMap((t) => t.nodes.filter((n) => n.stop).map((n) => n.station)));
     sim = new Simulation({ ...built, seed: settings.seed, randomIncidentsPerHour: settings.rate, manual: manualLog });
-    sim.run(until - SCRUB_RANGE);
-    advance(until);
+    samples = samples.filter((s) => s.t <= until);
+    advance(until, until - SCRUB_RANGE);
     view.setNetwork(network);
     const same = previous && sim.incidents[selected - 1];
     if (!same || same.type !== previous.type || same.start !== previous.start) selected = null;
@@ -106,12 +111,96 @@ async function main() {
     refresh();
   }
 
-  // Simulation bis to rechnen und dabei Kartenbilder aufzeichnen.
-  function advance(to) {
+  // Simulation bis to rechnen, dabei Messpunkte für den Verlauf und ab framesFrom Kartenbilder aufzeichnen.
+  function advance(to, framesFrom = -Infinity) {
     while (sim.t < to) {
       sim.step();
-      if (sim.t % FRAME_STEP === 0 && !frames.has(sim.t)) record();
+      if (sim.t % FRAME_STEP !== 0) continue;
+      if (!samples.length || samples[samples.length - 1].t < sim.t) samples.push(sample());
+      if (sim.t >= framesFrom && !frames.has(sim.t)) record();
     }
+  }
+
+  // Aufzeichnungen verwerfen (Konfiguration, Seed, Rate oder manuelle Störungen geändert).
+  function invalidate() {
+    frames.clear();
+    samples = [];
+  }
+
+  // Messpunkt: kumulierte Ankünfte (für die Pünktlichkeit eines Zeitfensters), Ø aktuelle Verspätung der Züge
+  // im Netz, Störungen (aktiv / vorbei, aber noch Züge mit Verspätung daraus), gesperrte und eingeschränkte
+  // Streckenkilometer (langsamer, längere Zugfolge oder eingleisig; ohne stillgelegte).
+  function sample() {
+    const { t, stats } = sim;
+    let blockedKm = 0;
+    let restrictedKm = 0;
+    sim.edgeState.forEach((es, i) => {
+      const edge = built.network.edges[i];
+      if (edge.closed) return;
+      if (es.blocked) blockedKm += edge.km;
+      else if (es.speedFactor < 1 || es.headwayFactor > 1 || es.singleTrack) restrictedKm += edge.km;
+    });
+    const delays = sim.active.map((tr) => liveDelay(tr, t));
+    return {
+      t,
+      arrivals: stats.arrivals,
+      punctual: stats.punctualArrivals,
+      avgDelay: delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : 0,
+      active: sim.incidents.filter((i) => i.start <= t && i.end > t).length,
+      recovering: sim.incidents.filter((i) => i.end <= t && (i.recoveredAt === null || i.recoveredAt > t)).length,
+      blockedKm,
+      restrictedKm
+    };
+  }
+
+  // Diagramme im Lagebild; neu gezeichnet nur bei neuen Messpunkten oder anderer Markierung und nicht unter dem Zeiger.
+  const PUNCTUALITY_WINDOW = 60;
+  function renderHistory() {
+    const box = $('history');
+    const marker = preview ? preview.t : sim.t;
+    const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}`;
+    if (!box.open || key === historyKey || box.matches(':hover')) return;
+    historyKey = key;
+    const x = samples.map((s) => s.t);
+    const span = x.length ? x[x.length - 1] - x[0] : 0;
+    const step = span > 16 * 60 ? 360 : span > 8 * 60 ? 240 : 120;
+    const xTicks = [];
+    for (let v = Math.ceil(START / step) * step; v <= (x[x.length - 1] ?? START); v += step) xTicks.push(v);
+    const common = { x, xTicks, xFormat: formatTime, marker };
+    const back = PUNCTUALITY_WINDOW / FRAME_STEP;
+    const punctuality = samples.map((s, i) => {
+      const from = samples[Math.max(0, i - back)];
+      const n = s.arrivals - from.arrivals;
+      return n ? (s.punctual - from.punctual) / n : NaN;
+    });
+    const last = samples[samples.length - 1];
+    const now = (v, f) => (v === undefined || !Number.isFinite(v) ? '' : ` · jetzt ${f(v)}`);
+    lineChart($('chart-punctuality'), {
+      ...common, title: `Pünktlichkeit an Halten, letzte ${PUNCTUALITY_WINDOW} min${now(punctuality[punctuality.length - 1], pct)}`,
+      series: [{ name: 'Pünktlichkeit', color: SERIES_COLORS[0], values: punctuality }],
+      yFormat: (v) => `${fmt(v * 100)} %`, yMax: 1, zeroBase: false
+    });
+    lineChart($('chart-delay'), {
+      ...common, title: `Ø Verspätung der Züge im Netz${now(last?.avgDelay, (v) => `${fmt(v, 1)} min`)}`,
+      series: [{ name: 'Ø Verspätung', color: SERIES_COLORS[0], values: samples.map((s) => s.avgDelay) }],
+      yFormat: (v) => `${fmt(v, 1)}`
+    });
+    lineChart($('chart-incidents'), {
+      ...common, title: 'Störungen (Anzahl)',
+      series: [
+        { name: 'aktiv', color: SERIES_COLORS[0], values: samples.map((s) => s.active) },
+        { name: 'wirken nach', color: SERIES_COLORS[1], values: samples.map((s) => s.recovering) }
+      ],
+      yFormat: (v) => fmt(v)
+    });
+    lineChart($('chart-network'), {
+      ...common, title: 'Strecke betroffen (km)',
+      series: [
+        { name: 'gesperrt', color: SERIES_COLORS[0], values: samples.map((s) => s.blockedKm) },
+        { name: 'eingeschränkt', color: SERIES_COLORS[1], values: samples.map((s) => s.restrictedKm) }
+      ],
+      yFormat: (v) => fmt(v)
+    });
   }
 
   function record() {
@@ -133,6 +222,7 @@ async function main() {
     view.setStatus({ edges: frame.edges, stations }, stops);
     view.drawTrainFrame(frame.trains);
     showMetrics(frame.metrics);
+    renderHistory();
   }
 
   function lineLabel(lineId) {
@@ -169,6 +259,7 @@ async function main() {
       : 'Keine manuellen Störungen';
     $('compare-manual-label').textContent = `manuelle Störungen einbeziehen (${manualLog.length})`;
     renderFeed();
+    renderHistory();
   }
 
   function showMetrics(m) {
@@ -317,7 +408,7 @@ async function main() {
   $('rate').addEventListener('input', (e) => {
     settings.rate = Number(e.target.value);
     sim.randomIncidentsPerHour = settings.rate;
-    frames.clear(); // Zurückspulen rechnet den ganzen Tag mit der neuen Rate
+    invalidate(); // Zurückspulen rechnet den ganzen Tag mit der neuen Rate
     showRate();
     save();
   });
@@ -334,6 +425,7 @@ async function main() {
   function fire(type, target) {
     manualLog.push({ t: sim.t, type, target });
     for (const t of frames.keys()) if (t > sim.t) frames.delete(t);
+    samples = samples.filter((s) => s.t <= sim.t);
     const inc = sim.trigger(type, target);
     if (inc) {
       hint(`Ausgelöst: ${incidentTitle(inc)}`);
@@ -351,7 +443,7 @@ async function main() {
   });
   $('btn-clear-manual').addEventListener('click', () => {
     manualLog = [];
-    frames.clear();
+    invalidate();
     rebuild(sim.t);
   });
 
@@ -508,7 +600,7 @@ async function main() {
     settings.config = { ...settings.config, ...patch };
     settings.scenario = CUSTOM;
     save();
-    frames.clear();
+    invalidate();
     rebuild(sim.t);
   }
   for (const [key, s] of Object.entries(sliders)) {
@@ -523,7 +615,7 @@ async function main() {
     settings.scenario = scenarioSelect.value;
     settings.config = { ...DEFAULT_CONFIG, ...configFor(settings.scenario) };
     save();
-    frames.clear();
+    invalidate();
     rebuild(sim.t);
   });
   function setEdit(on) {
@@ -613,6 +705,84 @@ async function main() {
       return tr;
     });
     $('compare-table').replaceChildren(head, ...rows);
+    const keys = ['A', 'B'];
+    $('compare-charts').replaceChildren(
+      legend(names.map((name, i) => ({ name: `${keys[i]}: ${name}`, color: SERIES_COLORS[i] }))),
+      ...Object.entries(COMPARE_METRICS).map(([key, label]) => {
+        const box = el('div', 'chart-box');
+        // Erst einhängen, dann zeichnen: die Breite kommt aus dem Layout.
+        requestAnimationFrame(() => rangeChart(box, {
+          title: label,
+          rows: results.map((r, i) => ({ name: keys[i], color: SERIES_COLORS[i], ...r[key] })),
+          format: (x) => value(key, x)
+        }));
+        return box;
+      })
+    );
+  }
+
+  // --- Parameterkurve ---
+  // Stufen je Parameter; Beschriftung wie im Netz-Reiter (sliders).
+  const SWEEP = {
+    keepShare: { label: 'Verbindungen', values: [0.2, 0.4, 0.6, 0.8, 1] },
+    runReserve: { label: 'Fahrzeitreserve', values: [0, 0.05, 0.1, 0.15, 0.2] },
+    turnBuffer: { label: 'Wendepuffer', values: [0, 5, 10, 20, 30] },
+    headway: { label: 'Mindestzugfolgezeit', values: [2, 3, 4, 6, 8] },
+    speedFactor: { label: 'Streckengeschwindigkeit', values: [0.6, 0.7, 0.8, 0.9, 1] },
+    connectionWait: { label: 'Wartezeit für Anschlüsse', values: [0, 2, 3, 5, 10] }
+  };
+  const SWEEP_METRICS = ['punctuality', 'avgArrivalDelay', 'secondaryShare', 'connectionShare', 'recovery'];
+  $('sweep-param').replaceChildren(...Object.entries(SWEEP).map(([key, p]) => new Option(p.label, key)));
+  $('btn-sweep').addEventListener('click', () => {
+    const param = $('sweep-param').value;
+    const { label, values } = SWEEP[param];
+    const seeds = Math.min(10, Math.max(1, Math.floor(Number($('sweep-seeds').value)) || 1));
+    const manual = $('compare-manual').checked ? manualLog : [];
+    const worker = new Worker(new URL('./compare-worker.js', import.meta.url), { type: 'module' });
+    $('btn-sweep').disabled = true;
+    $('sweep-status').textContent = 'Läuft …';
+    worker.onmessage = ({ data }) => {
+      if (data.progress !== undefined) {
+        $('sweep-status').textContent = `Läuft … ${fmt(data.progress * 100)} %`;
+        return;
+      }
+      worker.terminate();
+      $('btn-sweep').disabled = false;
+      $('sweep-status').textContent =
+        `${label}, übrige Einstellungen wie aktuell. ${seeds} Läufe je Stufe, 05:00–24:00, ${fmt(settings.rate, 1)} Zufallsstörungen/h` +
+        `${manual.length ? `, ${manual.length} manuelle Störung${manual.length > 1 ? 'en' : ''}` : ''}.`;
+      renderSweep(param, data.results);
+    };
+    worker.onerror = (err) => {
+      $('btn-sweep').disabled = false;
+      $('sweep-status').textContent = `Fehler: ${err.message}`;
+    };
+    worker.postMessage({
+      base, configs: values.map((v) => ({ ...settings.config, [param]: v })), seeds, rate: settings.rate, manual
+    });
+  });
+
+  function renderSweep(param, results) {
+    const percent = new Set(['punctuality', 'secondaryShare', 'connectionShare']);
+    const value = (key, x) => (percent.has(key) ? `${fmt(x * 100, 1)} %` : fmt(x, key === 'avgArrivalDelay' ? 1 : 0));
+    const { values } = SWEEP[param];
+    $('sweep-charts').replaceChildren(...SWEEP_METRICS.map((key) => {
+      const box = el('div', 'chart-box');
+      requestAnimationFrame(() => lineChart(box, {
+        title: COMPARE_METRICS[key],
+        x: values,
+        xTicks: values,
+        xFormat: sliders[param].label,
+        yFormat: (v) => value(key, v),
+        zeroBase: !percent.has(key),
+        height: 110,
+        series: [{
+          name: COMPARE_METRICS[key], color: SERIES_COLORS[0],
+          values: results.map((r) => r[key].mean), lo: results.map((r) => r[key].min), hi: results.map((r) => r[key].max)
+        }]
+      }));
+      return box;
+    }));
   }
 
   // --- Lauf ---
@@ -622,7 +792,7 @@ async function main() {
     $('seed').value = String(settings.seed);
     save();
     manualLog = [];
-    frames.clear();
+    invalidate();
     rebuild(START);
   });
 

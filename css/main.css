@@ -392,3 +392,28 @@ summary { cursor: pointer; color: var(--muted); }
   button, select, input { font-size: 1rem; }
   .leaflet-control-attribution { font-size: 8px; line-height: 1.2; }
 }
+
+/* Diagramme (js/charts.js): Linien 2px, Punkte r 4 mit Ring in Flächenfarbe, Raster als Haarlinie. */
+.chart-box { margin: 0.5rem 0 0.2rem; position: relative; }
+.chart-title { font-size: 0.75rem; color: var(--text); margin-bottom: 0.15rem; }
+.chart-legend { display: flex; gap: 0.8rem; font-size: 0.7rem; color: var(--muted); margin-bottom: 0.15rem; }
+.chart-key i { display: inline-block; width: 12px; height: 2px; margin-right: 4px; vertical-align: middle; border-radius: 1px; }
+.chart-plot { position: relative; }
+.chart { display: block; overflow: visible; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { stroke: #3b4b5e; stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { stroke: var(--panel); stroke-width: 2; }
+.chart .marker { stroke: var(--muted); stroke-width: 1; }
+.chart .cross { stroke: var(--text); stroke-width: 1; opacity: 0.5; }
+.chart-tip {
+  position: absolute; top: 0; z-index: 5; pointer-events: none; white-space: nowrap;
+  background: #0b1118; border: 1px solid var(--line); border-radius: 3px; padding: 0.25rem 0.4rem; font-size: 0.72rem;
+}
+.chart-tip .tip-x { color: var(--muted); }
+.chart-tip .tip-row i { display: inline-block; width: 10px; height: 2px; margin-right: 4px; vertical-align: middle; }
+.chart-tip b { color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-tip span { color: var(--muted); }
+#compare-charts .chart-box, #sweep-charts .chart-box { margin-top: 0.7rem; }
+h3.sub { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); margin: 1.2rem 0 0.2rem; text-transform: uppercase; }
