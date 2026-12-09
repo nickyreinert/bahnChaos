@@ -27,7 +27,7 @@
   right: 0;
   bottom: 0;
   z-index: 1001; /* über den Leaflet-Bedienelementen (1000) */
-  max-height: 45%;
+  max-height: 75%;
   overflow: auto;
   padding: 0.6rem 2.2rem 0.6rem 0.8rem;
   background: #111a24;

@@ -345,11 +345,9 @@ async function main() {
     e.target.textContent = running ? 'Pause' : 'Weiter';
     refresh();
   });
-  $('btn-back').addEventListener('click', () => seek(sim.t - 60));
   const timeline = $('timeline');
   timeline.min = String(-SCRUB_RANGE);
   timeline.max = String(SCRUB_RANGE);
-  timeline.addEventListener('pointerdown', () => { scrubbing = true; });
   // Ziehen wirkt sofort: vorwärts wird gerechnet, rückwärts ein aufgezeichnetes Kartenbild gezeigt.
   // Beim Loslassen wird rückwärts neu aufgebaut (dauert, siehe rebuild); Weiter spielt ab dort.
   const dragTarget = () => Math.max(START, dragFrom + Number(timeline.value));
