@@ -2,11 +2,10 @@
 import { Simulation, DT, liveDelay } from './simulation.js';
 import { INCIDENT_TYPES } from './incidents.js';
 import { computeStatus, computeIncidentStatus, computeMetrics } from './metrics.js';
-import { formatTime, DAY, generateTrains, baseLine } from './trains.js';
+import { formatTime, DAY } from './trains.js';
 import { createMap } from './map.js';
 import { applyConfig, resolveScenario, describeConfig, DEFAULT_CONFIG } from './infrastructure.js';
 import { COMPARE_METRICS } from './compare.js';
-import { edgeKey } from './network.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
 const SCENARIOS_KEY = 'bahnchaos.scenarios';
@@ -35,11 +34,13 @@ const el = (tag, className, text) => {
 };
 
 async function main() {
-  const [stations, routes, geometry, baseLines, germany, presets] = await Promise.all(
+  const [stations, routes, geometry, timetable, germany, presets] = await Promise.all(
     ['stations', 'routes', 'geometry', 'timetable', 'germany', 'scenarios'].map((name) => loadJson(`data/${name}.json`))
   );
-  const base = { stations, routes, geometry, lines: baseLines };
+  const baseLines = timetable.lines;
+  const base = { stations, routes, geometry, lines: baseLines, trips: timetable.trips };
   const lineById = new Map(baseLines.map((l) => [l.id, l]));
+  $('data-source').textContent = `Fahrplan: ${timetable.source}, Stichtag ${new Date(timetable.date).toLocaleDateString('de-DE')}. Strecken: DB Netz AG, Geo-Streckennetz 2019.`;
 
   const settings = {
     speed: 5, rate: 2, seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
@@ -62,7 +63,6 @@ async function main() {
   let maxT = START; // weiteste erreichte Zeit (Ende der Zeitleiste)
   let running = true;
   let editMode = false;
-  let armed = false; // nächster Kartenklick löst die gewählte Störung aus
   let selected = null; // im Lagebild gewählte Störung (id)
   let scrubbing = false;
   let carry = 0;
@@ -74,8 +74,8 @@ async function main() {
   function rebuild(until) {
     const previous = selected && sim ? sim.incidents[selected - 1] : null;
     built = applyConfig(base, settings.config);
-    const { network, lines } = built;
-    stops = new Set(lines.flatMap((l) => l.route.filter((c) => !c.startsWith('-'))));
+    const { network, trips } = built;
+    stops = new Set(trips.flatMap((t) => t.nodes.filter((n) => n.stop).map((n) => n.station)));
     sim = new Simulation({ ...built, seed: settings.seed, randomIncidentsPerHour: settings.rate, manual: manualLog });
     sim.run(until);
     view.setNetwork(network);
@@ -94,8 +94,7 @@ async function main() {
   }
 
   function lineLabel(lineId) {
-    const line = lineById.get(baseLine(lineId));
-    return line ? `${line.type} ${line.name}` : lineId;
+    return lineById.get(lineId)?.name ?? lineId;
   }
 
   function incidentTitle(inc) {
@@ -245,7 +244,6 @@ async function main() {
   typeSelect.replaceChildren(...Object.entries(INCIDENT_TYPES).map(([key, def]) => new Option(def.label, key)));
   const placeSelect = $('incident-place');
   placeSelect.replaceChildren(
-    new Option('Ort auf der Karte wählen', ''),
     new Option('Ort zufällig', 'random'),
     ...[...stations].sort((a, b) => a.name.localeCompare(b.name, 'de')).map((s) => new Option(s.name, s.id))
   );
@@ -265,61 +263,24 @@ async function main() {
     return inc;
   }
 
-  function arm(on) {
-    armed = on;
-    if (on) setEdit(false);
-    $('map').parentElement.classList.toggle('armed', on);
-    $('btn-incident').classList.toggle('on', on);
-    const target = INCIDENT_TYPES[typeSelect.value].target;
-    const what = target === 'edge' ? 'eine Strecke oder einen Bahnhof' : target === 'area' ? 'einen Ort' : 'einen Zug';
-    banner(on ? `${INCIDENT_TYPES[typeSelect.value].label}: ${what} auf der Karte anklicken (Esc bricht ab)` : null);
-  }
-
   $('btn-incident').addEventListener('click', () => {
     const place = placeSelect.value;
-    if (!place) {
-      arm(!armed);
-      return;
-    }
     fire(typeSelect.value, place === 'random' ? {} : { station: place });
   });
-  typeSelect.addEventListener('change', () => { if (armed) arm(true); });
   $('btn-clear-manual').addEventListener('click', () => {
     manualLog = [];
     rebuild(sim.t);
   });
 
-  function placeIncident(latlng) {
-    const typeKey = typeSelect.value;
-    const target = INCIDENT_TYPES[typeKey].target;
-    let spec = null;
-    if (target === 'area') {
-      spec = { lat: latlng.lat, lon: latlng.lng };
-    } else if (target === 'edge') {
-      const station = view.nearestStation(latlng);
-      const edge = station ? null : view.nearestEdge(latlng);
-      if (station) spec = { station };
-      else if (edge !== null) spec = { edge };
-    } else {
-      const train = view.nearestTrain(sim, latlng);
-      if (train) spec = { train: train.id };
-    }
-    if (!spec) {
-      banner(`Kein Ziel getroffen – näher an ${target === 'edge' ? 'eine Strecke' : 'einen Zug'} klicken (Esc bricht ab)`);
-      return;
-    }
-    arm(false);
-    fire(typeKey, spec);
-  }
-
-  function trainPopup(tr, latlng) {
+  // Angaben zu einem Zug als Zeilen.
+  function trainLines(tr) {
+    const name = (id) => built.network.stationById.get(id).name;
     const delay = liveDelay(tr, sim.t);
     const next = tr.nodes.findIndex((n, i) => i > tr.i && n.stop);
     const causes = [...tr.causes].sort((a, b) => b[1] - a[1]).filter(([, m]) => m >= 0.5);
     const lines = [
-      `<b>${lineLabel(tr.line)}</b>`,
-      `nach ${built.network.stationById.get(tr.nodes[tr.nodes.length - 1].station).name}, ab ${built.network.stationById.get(tr.nodes[0].station).name} ${formatTime(tr.dep[0])}`,
-      next > 0 ? `nächster Halt ${built.network.stationById.get(tr.nodes[next].station).name} (plan ${formatTime(tr.arr[next])})` : '',
+      `nach ${name(tr.nodes[tr.nodes.length - 1].station)}, ab ${name(tr.nodes[0].station)} ${formatTime(tr.dep[0])}`,
+      next > 0 ? `nächster Halt ${name(tr.nodes[next].station)} (plan ${formatTime(tr.arr[next])})` : '',
       `Verspätung ${fmt(delay, 1)} min`
     ].filter(Boolean);
     // Zwischen zwei Halten kann die Zuordnung die aktuelle Verspätung übersteigen (Kürzung erst am Halt).
@@ -327,7 +288,59 @@ async function main() {
     const f = sum > delay ? delay / sum : 1;
     for (const [id, m] of causes) lines.push(`· ${fmt(m * f, 1)} min aus ${incidentTitle(sim.incidents[id - 1])}`);
     if (tr.rerouted) lines.push('umgeleitet');
-    view.popup(latlng, lines.join('<br>'));
+    return lines;
+  }
+
+  // Kartenklick: Popup mit dem getroffenen Zug, Bahnhof, Abschnitt oder Ort und den dort möglichen Störungen.
+  // Nach dem Auslösen ist die Störung im Lagebild gewählt; die Karte zeigt dann ihre Ausbreitung.
+  function mapPopup(latlng) {
+    const { network } = built;
+    const train = view.nearestTrain(sim, latlng);
+    const station = view.nearestStation(latlng);
+    const edge = station === null ? view.nearestEdge(latlng) : null;
+    const options = []; // [{ type, target, label }]
+    const add = (types, target, where) => {
+      for (const [type, def] of Object.entries(INCIDENT_TYPES)) {
+        if (types.includes(def.target)) options.push({ type, target, label: `${def.label} ${where}` });
+      }
+    };
+    const box = el('div', 'map-popup');
+    if (train) {
+      box.append(el('b', '', lineLabel(train.line)));
+      for (const line of trainLines(train)) box.append(el('div', '', line));
+      add(['train'], { train: train.id }, '(dieser Zug)');
+    }
+    if (station !== null) {
+      const name = network.stationById.get(station).name;
+      box.append(el('b', '', name));
+      add(['edge'], { station }, `(alle Strecken an ${name})`);
+      add(['area'], { station }, `(${INCIDENT_TYPES.storm.radiusKm} km um ${name})`);
+    } else if (edge !== null) {
+      const e = network.edges[edge];
+      const where = `${network.stationById.get(e.a).name} – ${network.stationById.get(e.b).name}`;
+      box.append(el('b', '', where));
+      add(['edge'], { edge }, `(${where})`);
+    }
+    if (station === null) add(['area'], { lat: latlng.lat, lon: latlng.lng }, `(${INCIDENT_TYPES.storm.radiusKm} km um diesen Ort)`);
+    if (!train && station === null && edge === null) box.append(el('b', '', `${fmt(latlng.lat, 2)}° N, ${fmt(latlng.lng, 2)}° O`));
+
+    const choice = document.createElement('select');
+    choice.append(...options.map((o, i) => new Option(o.label, String(i))));
+    const button = el('button', 'primary', 'Störung auslösen');
+    button.type = 'button';
+    const result = el('div', 'hint');
+    button.addEventListener('click', () => {
+      const o = options[Number(choice.value)];
+      const inc = fire(o.type, o.target);
+      result.textContent = inc
+        ? 'Ausgelöst. Die Karte zeigt jetzt nur Züge und Bahnhöfe mit Verspätung aus dieser Störung („Auswahl aufheben“ im Lagebild).'
+        : 'Kein passender Zug an diesem Ort.';
+      choice.disabled = button.disabled = Boolean(inc);
+    });
+    const form = el('div', 'popup-form');
+    form.append(el('span', 'hint', 'Störung hier:'), choice, button, result);
+    box.append(form);
+    view.popup(latlng, box);
   }
 
   // --- Infrastruktur ---
@@ -371,8 +384,8 @@ async function main() {
       $(`${s.el}-label`).textContent = s.label(settings.config[key]);
     }
     for (const [key, id] of Object.entries(checks)) $(id).checked = settings.config[key];
-    const d = describeConfig(built.network, built.lines, base);
-    const trips = generateTrains(built.network, built.lines, 0).length;
+    const d = describeConfig(built.network, built.trips, base);
+    const trips = built.trips.length;
     $('infra-summary').textContent =
       `Streckennetz erhalten ${pct(d.networkShare)} · Halte ${d.stops}/${d.totalStations} · Linien ${d.lines}/${d.totalLines} · ${fmt(trips)} Fahrten/Tag`;
     const disabled = new Set(settings.config.disabledLines);
@@ -382,7 +395,7 @@ async function main() {
       box.type = 'checkbox';
       box.checked = !disabled.has(l.id);
       box.addEventListener('change', () => changeConfig({ disabledLines: toggle(settings.config.disabledLines, l.id) }));
-      label.append(box, ` ${l.type} ${l.name}`);
+      label.append(box, ` ${l.name}`);
       return label;
     }));
     renderScenarioLists();
@@ -410,7 +423,6 @@ async function main() {
   });
   function setEdit(on) {
     editMode = on;
-    if (on && armed) arm(false);
     $('btn-edit').classList.toggle('on', on);
     $('btn-edit').textContent = on ? 'Bearbeiten beenden' : 'Netz auf der Karte bearbeiten';
     banner(on ? 'Netz bearbeiten: Bahnhof anklicken = Halt an/aus, Strecke anklicken = stilllegen/reaktivieren (Esc beendet)' : null);
@@ -434,10 +446,6 @@ async function main() {
   });
 
   view.map.on('click', (e) => {
-    if (armed) {
-      placeIncident(e.latlng);
-      return;
-    }
     if (editMode) {
       const station = view.nearestStation(e.latlng);
       if (station) {
@@ -446,18 +454,14 @@ async function main() {
       }
       const edge = view.nearestEdge(e.latlng);
       if (edge !== null) {
-        const e2 = built.network.edges[edge];
-        changeConfig({ closedEdges: toggle(settings.config.closedEdges, edgeKey(e2.a, e2.b)) });
+        changeConfig({ closedEdges: toggle(settings.config.closedEdges, built.network.edges[edge].key) });
       }
       return;
     }
-    const train = view.nearestTrain(sim, e.latlng);
-    if (train) trainPopup(train, e.latlng);
+    mapPopup(e.latlng);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (armed) arm(false);
-    if (editMode) setEdit(false);
+    if (e.key === 'Escape' && editMode) setEdit(false);
   });
 
   // --- Vergleich ---

@@ -11,6 +11,18 @@ export function edgeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
+// Eindeutige Schlüssel aller Abschnitte in der Reihenfolge von routes. Parallele Abschnitte zwischen denselben
+// Bahnhöfen (z. B. Neubau- und Altstrecke) erhalten ab dem zweiten den Zusatz "#2", "#3", …
+export function edgeKeys(routes) {
+  const count = new Map();
+  return routes.map((r) => {
+    const key = edgeKey(r.a, r.b);
+    const n = (count.get(key) ?? 0) + 1;
+    count.set(key, n);
+    return n > 1 ? `${key}#${n}` : key;
+  });
+}
+
 export function haversineKm(a, b) {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad;
@@ -21,16 +33,17 @@ export function haversineKm(a, b) {
 }
 
 // stations: [{id, name, lat, lon, category}], routes: [{a, b}],
-// geometry: [{a, b, km, profile: [[km, vmax, gleise], …], geometry: [[lat, lon], …]}] (Richtung a → b),
+// geometry: [{a, b, km, profile: [[km, vmax, gleise], …], geometry: [[lat, lon], …]}] (Richtung a → b, gleiche
+// Reihenfolge wie routes),
 // gleise fehlt → zweigleisig.
 // speedFactor skaliert alle Streckengeschwindigkeiten (Infrastruktur-Stellschraube).
 export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
   const stationById = new Map(stations.map((s) => [s.id, s]));
-  const geometryByPair = new Map(geometry.map((g) => [`${g.a}|${g.b}`, g]));
+  const keys = edgeKeys(routes);
   const edges = routes.map((r, index) => {
     if (!stationById.has(r.a) || !stationById.has(r.b)) throw new Error(`Unbekannter Bahnhof in Strecke ${r.a}–${r.b}`);
-    const g = geometryByPair.get(`${r.a}|${r.b}`);
-    if (!g) throw new Error(`Keine Geometrie für Strecke ${r.a}–${r.b}`);
+    const g = geometry[index];
+    if (!g || g.a !== r.a || g.b !== r.b) throw new Error(`Keine Geometrie für Strecke ${r.a}–${r.b}`);
     let start = 0;
     const segments = g.profile.map(([km, v, tracks = 2]) => {
       const seg = { start, end: start + km, v: v * speedFactor, tracks };
@@ -54,15 +67,15 @@ export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
     }
     const scale = raw[raw.length - 1] > 0 ? start / raw[raw.length - 1] : 0;
     return {
-      index, a: r.a, b: r.b, key: edgeKey(r.a, r.b), closed: false, km: start, segments,
+      index, a: r.a, b: r.b, key: keys[index], closed: false, km: start, segments,
       singleTrack: singleTrack.filter((x) => x.end - x.start >= SINGLE_TRACK_MIN_KM),
       geometry: g.geometry, cum: raw.map((x) => x * scale)
     };
   });
-  const edgeByPair = new Map();
+  const edgeByPair = new Map(); // erster Abschnitt je Bahnhofspaar
   for (const e of edges) {
-    edgeByPair.set(`${e.a}|${e.b}`, { edge: e.index, dir: 0 });
-    edgeByPair.set(`${e.b}|${e.a}`, { edge: e.index, dir: 1 });
+    if (!edgeByPair.has(`${e.a}|${e.b}`)) edgeByPair.set(`${e.a}|${e.b}`, { edge: e.index, dir: 0 });
+    if (!edgeByPair.has(`${e.b}|${e.a}`)) edgeByPair.set(`${e.b}|${e.a}`, { edge: e.index, dir: 1 });
   }
   const neighbors = new Map(stations.map((s) => [s.id, []])); // Bahnhof → [{ to, edge, dir }]
   for (const e of edges) {
@@ -74,7 +87,7 @@ export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
     stationById,
     edges,
     neighbors,
-    // Richtung 0: a → b, Richtung 1: b → a
+    // Richtung 0: a → b, Richtung 1: b → a. Bei parallelen Abschnitten der erste.
     leg(from, to) {
       const leg = edgeByPair.get(`${from}|${to}`);
       if (!leg) throw new Error(`Keine Strecke zwischen ${from} und ${to}`);

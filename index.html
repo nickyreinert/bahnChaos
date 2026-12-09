@@ -61,6 +61,7 @@
             <button id="btn-incident" type="button" class="primary">Auslösen</button>
             <span class="hint" id="incident-hint"></span>
           </div>
+          <p class="hint">Oder direkt in die Karte klicken: Zug, Bahnhof, Strecke oder Ort wählen und dort eine Störung auslösen.</p>
           <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
             <input id="rate" type="range" min="0" max="10" step="0.5">
           </label>
@@ -130,7 +131,8 @@
             <li><i class="sw single"></i>eingleisiger Engpass</li>
             <li><i class="dot fv"></i>ICE/IC <i class="dot re"></i>RE</li>
           </ul>
-          <p class="hint">Störung im Lagebild anklicken: Die Karte zeigt nur noch die Züge und Bahnhöfe, deren Verspätung auf diese Störung zurückgeht. Zug auf der Karte anklicken: Linie, Verspätung und Ursachen.</p>
+          <p class="hint">Karte anklicken: Popup mit Zug, Bahnhof, Strecke oder Ort und den dort möglichen Störungen. Nach dem Auslösen und bei Klick auf eine Störung im Lagebild zeigt die Karte nur noch die Züge und Bahnhöfe, deren Verspätung auf diese Störung zurückgeht.</p>
+          <p class="hint" id="data-source"></p>
           <p class="hint">Vereinfachtes Modell, keine echten Betriebsdaten. Annahmen und Grenzen: <a href="https://github.com/nickyreinert/bahnChaos#readme" target="_blank" rel="noopener">README</a>.</p>
         </section>
       </div>

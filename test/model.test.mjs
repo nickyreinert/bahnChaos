@@ -1,12 +1,12 @@
 // Regeln, die mit Eingleisigkeit, Anschlüssen, Umleitungen, Störungszuordnung und Wiederholung dazukamen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { buildNetwork } from '../js/network.js';
 import { Simulation, DT } from '../js/simulation.js';
 import { createIncident } from '../js/incidents.js';
 import { computeMetrics } from '../js/metrics.js';
 import { applyConfig, DEFAULT_CONFIG } from '../js/infrastructure.js';
+import { templates, plannedTrip, readBase } from './helpers.mjs';
 
 // Dreieck A – B – C mit direkter Verbindung A – C (90 km). Alle Abschnitte 160 km/h.
 const stations = [
@@ -20,9 +20,8 @@ const geometry = [
   { a: 'A', b: 'C', km: 90, profile: [[90, 160]], geometry: [[52.0, 10.0], [51.0, 10.0]] }
 ];
 const routes = [{ a: 'A', b: 'B' }, { a: 'B', b: 'C' }, { a: 'A', b: 'C' }];
-const trip = (id, route, first, extra = {}) => ({
-  id, type: 'RE', name: id, route, interval: 1440, first, last: first, offset: [0, 1440], ...extra
-});
+// RE-Fahrt; start in Minuten.
+const trip = (id, route, start) => [id, route, 'RE', start];
 const done = (sim) => {
   const list = [];
   const arrive = sim.arrive.bind(sim);
@@ -38,7 +37,7 @@ test('eingleisiger Engpass: Gegenzüge sind nie gleichzeitig darin', () => {
   const network = buildNetwork(stations.slice(0, 2), [{ a: 'A', b: 'B' }], geo);
   assert.deepEqual(network.edges[0].singleTrack, [{ start: 30, end: 50 }]);
   // Hin- und Rückfahrt starten gleichzeitig und treffen sich mitten im Engpass.
-  const sim = new Simulation({ network, lines: [trip('X', ['A', 'B'], '06:00', { offset: [0, 0] })] });
+  const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'B'], 360), trip('Y', ['B', 'A'], 360)]) });
   const finished = done(sim);
   while (sim.t < 8 * 60) {
     sim.step();
@@ -53,8 +52,8 @@ test('eingleisiger Engpass: Gegenzüge sind nie gleichzeitig darin', () => {
 test('Anschluss: Zug wartet bis zur Wartezeit, danach gilt der Anschluss als verpasst', () => {
   const network = buildNetwork(stations, routes, geometry);
   // F: A → B, an B ca. 06:32. D: B → C, ab B 06:40 (Übergang 8 min).
-  const lines = [trip('F', ['A', 'B'], '06:00'), trip('D', ['B', 'C'], '06:40')];
-  const sim = new Simulation({ network, lines, connectionWait: 3 });
+  const trips = templates(network, [trip('F', ['A', 'B'], 360), trip('D', ['B', 'C'], 400)]);
+  const sim = new Simulation({ network, trips, connectionWait: 3 });
   const finished = done(sim);
   sim.run(6 * 60 + 1);
   const feeder = sim.active.find((tr) => tr.line === 'F');
@@ -72,8 +71,8 @@ test('Anschluss: Zug wartet bis zur Wartezeit, danach gilt der Anschluss als ver
 
 test('Anschluss wird bei kleiner Verspätung des Zubringers gehalten', () => {
   const network = buildNetwork(stations, routes, geometry);
-  const lines = [trip('F', ['A', 'B'], '06:00'), trip('D', ['B', 'C'], '06:40')];
-  const sim = new Simulation({ network, lines, connectionWait: 10 });
+  const trips = templates(network, [trip('F', ['A', 'B'], 360), trip('D', ['B', 'C'], 400)]);
+  const sim = new Simulation({ network, trips, connectionWait: 10 });
   sim.run(6 * 60 + 1);
   const feeder = sim.active.find((tr) => tr.line === 'F');
   const inc = createIncident(sim, 'late', { train: feeder.id });
@@ -86,7 +85,7 @@ test('Anschluss wird bei kleiner Verspätung des Zubringers gehalten', () => {
 
 test('Umleitung um einen lange gesperrten Abschnitt', () => {
   const network = buildNetwork(stations, routes, geometry);
-  const sim = new Simulation({ network, lines: [trip('X', ['A', 'C'], '06:00')] });
+  const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'C'], 360)]) });
   const finished = done(sim);
   sim.run(6 * 60 - DT);
   const inc = createIncident(sim, 'switch', { edge: 2 });
@@ -102,7 +101,7 @@ test('Umleitung um einen lange gesperrten Abschnitt', () => {
 
 test('ohne Umleitung wartet der Zug die Sperrung ab', () => {
   const network = buildNetwork(stations, routes, geometry);
-  const sim = new Simulation({ network, lines: [trip('X', ['A', 'C'], '06:00')], reroute: false });
+  const sim = new Simulation({ network, trips: templates(network, [trip('X', ['A', 'C'], 360)]), reroute: false });
   const finished = done(sim);
   sim.run(6 * 60 - DT);
   createIncident(sim, 'switch', { edge: 2 }).end = sim.t + 120;
@@ -112,8 +111,8 @@ test('ohne Umleitung wartet der Zug die Sperrung ab', () => {
 
 test('Folgeverspätung wird der auslösenden Störung zugeschrieben, danach Erholung', () => {
   const network = buildNetwork(stations, routes, geometry);
-  const lines = [trip('LEAD', ['A', 'B'], '06:00'), trip('FOLLOW', ['A', 'B'], '06:05')];
-  const sim = new Simulation({ network, lines, reroute: false });
+  const trips = templates(network, [trip('LEAD', ['A', 'B'], 360), trip('FOLLOW', ['A', 'B'], 365)]);
+  const sim = new Simulation({ network, trips, reroute: false });
   const finished = done(sim);
   sim.run(6 * 60 + 1);
   const lead = sim.active.find((tr) => tr.line === 'LEAD');
@@ -129,29 +128,30 @@ test('Folgeverspätung wird der auslösenden Störung zugeschrieben, danach Erho
 });
 
 test('aufgezeichnete manuelle Störung ergibt bei Wiederholung denselben Ablauf', () => {
-  const read = (f) => JSON.parse(readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8'));
-  const base = { stations: read('stations.json'), routes: read('routes.json'), geometry: read('geometry.json'), lines: read('timetable.json') };
-  const options = { ...applyConfig(base, DEFAULT_CONFIG), seed: 7, randomIncidentsPerHour: 3 };
+  const options = { ...applyConfig(readBase(), DEFAULT_CONFIG), seed: 7, randomIncidentsPerHour: 3 };
   const live = new Simulation(options);
   live.run(8 * 60);
   const entry = { t: live.t, type: 'switch', target: { station: 'HH' } };
   live.trigger(entry.type, entry.target);
-  live.run(14 * 60);
+  live.run(11 * 60);
   const replay = new Simulation({ ...options, manual: [entry] });
-  replay.run(14 * 60);
+  replay.run(11 * 60);
   assert.deepEqual(computeMetrics(replay), computeMetrics(live));
   assert.deepEqual(replay.incidents.map((i) => [i.type, i.start, i.end]), live.incidents.map((i) => [i.type, i.start, i.end]));
   // Zufallsstörungen bleiben dieselben wie ohne manuelle Störung.
   const plain = new Simulation(options);
-  plain.run(14 * 60);
+  plain.run(11 * 60);
   const random = (sim) => sim.incidents.filter((i) => !i.manual).map((i) => [i.type, i.start]);
   assert.deepEqual(random(live), random(plain));
 });
 
-test('stillgelegter Abschnitt: Linie fährt mit rerouteClosed über den Umweg', () => {
-  const base = { stations, routes, geometry, lines: [trip('X', ['A', 'C'], '06:00')] };
+test('stillgelegter Abschnitt: Fahrt nimmt mit rerouteClosed den Umweg', () => {
+  const network = buildNetwork(stations, routes, geometry);
+  const base = { stations, routes, geometry, lines: [{ id: 'X', type: 'RE', name: 'X' }], trips: [plannedTrip(network, 'X', ['A', 'C'], 'RE', 360)] };
   const closed = { ...DEFAULT_CONFIG, closedEdges: ['A|C'] };
-  assert.equal(applyConfig(base, closed).lines.length, 0);
-  const { lines } = applyConfig(base, { ...closed, rerouteClosed: true });
-  assert.deepEqual(lines.map((l) => l.route), [['A', '-B', 'C']]);
+  assert.equal(applyConfig(base, closed).trips.length, 0);
+  const { trips } = applyConfig(base, { ...closed, rerouteClosed: true });
+  assert.deepEqual(trips.map((t) => t.nodes.map((n) => `${n.stop ? '' : '-'}${n.station}`)), [['A', '-B', 'C']]);
+  // Ankunft verschiebt sich um die Mehrfahrzeit des Umwegs (160 statt 90 km).
+  assert.ok(trips[0].arr[2] - base.trips[0].times[1] > 25);
 });

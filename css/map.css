@@ -7,12 +7,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 450;
   pointer-events: none;
 }
-
-.map-wrap.armed .leaflet-container,
-.map-wrap.armed .leaflet-interactive { cursor: crosshair; }
 
 .train-popup .leaflet-popup-content-wrapper,
 .train-popup .leaflet-popup-tip {
@@ -20,6 +16,28 @@
   color: #d7e0ea;
   font-size: 0.8rem;
 }
+
+.map-popup { display: flex; flex-direction: column; gap: 2px; max-width: 280px; }
+.map-popup .popup-form { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.map-popup select { max-width: 100%; }
+
+.map-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001; /* über den Leaflet-Bedienelementen (1000) */
+  max-height: 45%;
+  overflow: auto;
+  padding: 0.6rem 2.2rem 0.6rem 0.8rem;
+  background: #111a24;
+  color: #d7e0ea;
+  font-size: 0.85rem;
+  border-top: 1px solid #3b4b5e;
+}
+.map-sheet[hidden] { display: none; }
+.map-sheet .map-popup { max-width: none; }
+.sheet-close { position: absolute; top: 0.3rem; right: 0.4rem; }
 
 .leaflet-control-attribution {
   background: rgba(11, 17, 24, 0.8) !important;

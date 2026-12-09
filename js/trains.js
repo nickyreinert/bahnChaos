@@ -1,16 +1,20 @@
 // Zugtypen, Fahrplanberechnung und Erzeugung der Zugfahrten eines Tages.
 import { speedLimit } from './network.js';
 
-// vmax in km/h, Haltezeiten in Minuten (planmäßig / technisch minimal),
+// vmax in km/h, minDwell: technisch minimale Haltezeit in Minuten (die planmäßige steht im Fahrplan),
 // turnaround: Mindestwendezeit am Endbahnhof in Minuten. Modellannahmen.
 export const TRAIN_TYPES = {
-  ICE: { vmax: 300, dwell: 2, minDwell: 1, turnaround: 15 },
-  IC: { vmax: 200, dwell: 2, minDwell: 1, turnaround: 15 },
-  RE: { vmax: 160, dwell: 1, minDwell: 0.5, turnaround: 5 }
+  ICE: { vmax: 300, minDwell: 1, turnaround: 15 },
+  IC: { vmax: 200, minDwell: 1, turnaround: 15 },
+  RE: { vmax: 160, minDwell: 0.5, turnaround: 5 }
 };
 
-// Fahrzeitzuschlag im Fahrplan. Damit können verspätete Züge Zeit aufholen. Modellannahme.
+// Fahrzeitzuschlag für Planzeiten, die das Modell selbst bildet (Umleitungen). Modellannahme.
+// Die Planzeiten der Fahrplandaten enthalten ihre eigenen Reserven.
 export const RUNNING_RESERVE = 0.07;
+
+// Umlauf nur, wenn die Folgefahrt höchstens so viele Minuten nach Ankunft plus Wendezeit beginnt. Modellannahme.
+export const MAX_TURN_GAP = 60;
 
 export const DAY = 1440;
 
@@ -20,11 +24,6 @@ export const DAY = 1440;
 // Herkunftsrichtung. Modellannahmen.
 export const MIN_TRANSFER = 5;
 export const MAX_TRANSFER = 30;
-
-export function parseTime(hhmm) {
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
-}
 
 export function formatTime(minutes) {
   const m = Math.floor(minutes) % DAY;
@@ -42,82 +41,78 @@ export function runMinutes(edge, type) {
   return edge.segments.reduce((sum, seg) => sum + ((seg.end - seg.start) / Math.min(seg.v, vmax)) * 60, 0);
 }
 
-// Laufweg und Fahrplan relativ zur Abfahrt am Startbahnhof.
-// Ein Bahnhof mit Präfix "-" in der Route wird ohne Halt durchfahren.
-export function buildService(network, line, reverse) {
-  const route = reverse ? [...line.route].reverse() : line.route;
-  const last = route.length - 1;
-  const nodes = route.map((code, i) => ({
-    station: code.replace(/^-/, ''),
-    stop: i === 0 || i === last || !code.startsWith('-')
-  }));
-  const legs = [];
-  const arr = [0];
-  const dep = [0];
-  for (let i = 0; i < last; i++) {
-    const leg = network.leg(nodes[i].station, nodes[i + 1].station);
-    const edge = network.edges[leg.edge];
-    const run = runMinutes(edge, line.type) * (1 + RUNNING_RESERVE);
-    legs.push(leg);
-    arr.push(dep[i] + run);
-    const dwell = nodes[i + 1].stop && i + 1 < last ? TRAIN_TYPES[line.type].dwell : 0;
-    dep.push(arr[i + 1] + dwell);
-  }
-  return { nodes, legs, arr, dep };
-}
-
-// Alle Zugfahrten eines Tages (day = 0, 1, …), sortiert nach Abfahrt.
-// Optionale Linienfelder aus der Infrastruktur-Konfiguration:
-// keep: Anteil der Abfahrten, der gefahren wird (gleichmäßig ausgedünnt, erste Abfahrt bleibt),
-// shift: [min, min] Versatz je Richtung für Teilstücke geteilter Linien.
-export function generateTrains(network, lines, day) {
-  const trains = [];
-  for (const line of lines) {
-    const byDir = [[], []];
-    for (const dir of [0, 1]) {
-      const service = buildService(network, line, dir === 1);
-      const end = day * DAY + parseTime(line.last);
-      const keep = line.keep ?? 1;
-      const shift = line.shift?.[dir] ?? 0;
-      let k = 0;
-      for (let planned = day * DAY + parseTime(line.first) + line.offset[dir]; planned <= end; planned += line.interval, k++) {
-        if (Math.floor(k * keep) === Math.floor((k - 1) * keep)) continue;
-        const start = planned + shift;
-        byDir[dir].push({
-          id: `${line.id}-${dir}-${day}-${formatTime(start)}`,
-          line: line.id,
-          type: line.type,
-          nodes: service.nodes,
-          legs: service.legs,
-          arr: service.arr.map((x) => x + start),
-          dep: service.dep.map((x) => x + start),
-          state: 'scheduled', // scheduled | station | run | done | cancelled
-          i: 0, // Index des aktuellen Bahnhofs bzw. des aktuellen Abschnitts
-          pos: 0, // km auf dem aktuellen Abschnitt
-          readyAt: 0,
-          holdUntil: -Infinity,
-          delay: 0, // Verspätung beim letzten Ereignis (Ankunft/Abfahrt)
-          lostPrimary: 0,
-          lostSecondary: 0,
-          causes: new Map(), // Störungs-id → Verspätungsminuten, die auf diese Störung zurückgehen
-          vehicleFrom: null, // Zugfahrt, deren Fahrzeug diese Fahrt übernimmt (Umlauf)
-          vehicleTo: null, // Zugfahrt, die das Fahrzeug dieser Fahrt übernimmt
-          feeders: [], // [{ station, feeder }] Zubringer, auf die diese Fahrt an station wartet
-          stopAt: new Map() // Bahnhof → tatsächliche Ankunftszeit an Halten
-        });
-      }
+// Fahrt aus dem Fahrplan (data/timetable.json) → Vorlage mit Laufweg und Planzeiten an jedem Knoten.
+// trip: { id, line, route, legs?, times }. route: Bahnhöfe, "-" = Durchfahrt. legs: Index des Abschnitts je
+// Teilstrecke (fehlt → network.leg). times: [ab 0, an 1, ab 1, …, an n] nur für Halte, in Minuten ab 00:00.
+// Planzeiten der Durchfahrten: anteilig nach Modellfahrzeit zwischen den umgebenden Halten.
+export function buildTrip(network, trip, type) {
+  const nodes = trip.route.map((code) => ({ station: code.replace(/^-/, ''), stop: !code.startsWith('-') }));
+  const last = nodes.length - 1;
+  nodes[0].stop = true;
+  nodes[last].stop = true;
+  const legs = nodes.slice(1).map((n, i) => {
+    if (!trip.legs) return network.leg(nodes[i].station, n.station);
+    const edge = network.edges[trip.legs[i]];
+    return { edge: edge.index, dir: edge.a === nodes[i].station ? 0 : 1 };
+  });
+  const arr = new Array(nodes.length);
+  const dep = new Array(nodes.length);
+  let k = 0;
+  nodes.forEach((n, i) => {
+    if (!n.stop) return;
+    arr[i] = i === 0 ? trip.times[0] : trip.times[k++];
+    dep[i] = i === last ? arr[i] : trip.times[k++];
+  });
+  for (let i = 1; i < last; i++) {
+    if (nodes[i].stop) continue;
+    let j = i;
+    while (!nodes[j].stop) j++;
+    const run = legs.slice(i - 1, j).map((leg) => runMinutes(network.edges[leg.edge], type));
+    const total = run.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    for (let x = i; x < j; x++) {
+      sum += run[x - i];
+      arr[x] = dep[x] = dep[i - 1] + ((arr[j] - dep[i - 1]) * sum) / total;
     }
-    linkVehicles(byDir[0], byDir[1], line.type);
-    linkVehicles(byDir[1], byDir[0], line.type);
-    trains.push(...byDir[0], ...byDir[1]);
+    i = j;
   }
-  linkConnections(trains);
-  return trains.sort((x, y) => x.dep[0] - y.dep[0]);
+  return { id: trip.id, line: trip.line, type, nodes, legs, arr, dep };
 }
 
-// Stammlinie ohne Teilstück-Suffix (L01.2 → L01).
-export function baseLine(id) {
-  return id.split('.')[0];
+// Zugfahrten eines Tages (day = 0, 1, …) aus den Vorlagen, sortiert nach Abfahrt. Fahrten, die vor from
+// beginnen, entfallen (Simulationsbeginn; sie wären sonst bei Start alle verspätet).
+export function generateTrains(templates, day, from = -Infinity) {
+  const trains = [];
+  for (const tpl of templates) {
+    const shift = day * DAY;
+    if (tpl.dep[0] + shift < from) continue;
+    trains.push({
+      id: `${tpl.id}-${day}`,
+      line: tpl.line,
+      type: tpl.type,
+      nodes: tpl.nodes,
+      legs: tpl.legs,
+      arr: tpl.arr.map((x) => x + shift),
+      dep: tpl.dep.map((x) => x + shift),
+      state: 'scheduled', // scheduled | station | run | done | cancelled
+      i: 0, // Index des aktuellen Bahnhofs bzw. des aktuellen Abschnitts
+      pos: 0, // km auf dem aktuellen Abschnitt
+      readyAt: 0,
+      holdUntil: -Infinity,
+      delay: 0, // Verspätung beim letzten Ereignis (Ankunft/Abfahrt)
+      lostPrimary: 0,
+      lostSecondary: 0,
+      causes: new Map(), // Störungs-id → Verspätungsminuten, die auf diese Störung zurückgehen
+      vehicleFrom: null, // Zugfahrt, deren Fahrzeug diese Fahrt übernimmt (Umlauf)
+      vehicleTo: null, // Zugfahrt, die das Fahrzeug dieser Fahrt übernimmt
+      feeders: [], // [{ station, feeder }] Zubringer, auf die diese Fahrt an station wartet
+      stopAt: new Map() // Bahnhof → tatsächliche Ankunftszeit an Halten
+    });
+  }
+  trains.sort((x, y) => x.dep[0] - y.dep[0]);
+  linkVehicles(trains);
+  linkConnections(trains);
+  return trains;
 }
 
 function linkConnections(trains) {
@@ -138,14 +133,14 @@ function linkConnections(trains) {
   for (const [station, deps] of departures) {
     deps.sort((x, y) => x.t - y.t);
     for (const a of arrivals.get(station) ?? []) {
-      const line = baseLine(a.tr.line);
+      const line = a.tr.line;
       const seen = new Set();
       let k = 0;
       while (k < deps.length && deps[k].t < a.t + MIN_TRANSFER) k++;
       for (; k < deps.length && deps[k].t <= a.t + MAX_TRANSFER; k++) {
         const d = deps[k];
-        const group = `${baseLine(d.tr.line)}|${d.next}`;
-        if (baseLine(d.tr.line) === line || d.next === a.prev || seen.has(group)) continue;
+        const group = `${d.tr.line}|${d.next}`;
+        if (d.tr.line === line || d.next === a.prev || seen.has(group)) continue;
         seen.add(group);
         d.tr.feeders.push({ station, feeder: a.tr });
       }
@@ -153,18 +148,30 @@ function linkConnections(trains) {
   }
 }
 
-// Umlaufbildung: Jede ankommende Fahrt übernimmt die früheste noch freie Gegenfahrt,
-// die mindestens die Wendezeit nach der Planankunft abfährt. Fahrten ohne Vorgänger
-// beginnen mit einem Fahrzeug aus der Abstellung. Keine Umläufe über Nacht.
-function linkVehicles(arriving, departing, type) {
-  const turnaround = TRAIN_TYPES[type].turnaround;
-  let k = 0;
-  for (const tr of arriving) {
-    const ready = tr.arr[tr.arr.length - 1] + turnaround;
-    while (k < departing.length && departing[k].dep[0] < ready) k++;
-    if (k === departing.length) break;
-    departing[k].vehicleFrom = tr;
-    tr.vehicleTo = departing[k];
-    k++;
+// Umlaufbildung (die Fahrplandaten enthalten keine Umläufe, Modellannahme): Jede ankommende Fahrt übergibt
+// ihr Fahrzeug an die früheste noch freie Fahrt derselben Linie, die am Endbahnhof frühestens die Wendezeit
+// und höchstens MAX_TURN_GAP Minuten nach der Planankunft beginnt. Sonst beginnt die Fahrt mit einem Fahrzeug
+// aus der Abstellung. Keine Umläufe über Nacht.
+function linkVehicles(trains) {
+  const starts = new Map(); // Linie|Bahnhof → Fahrten nach Abfahrt
+  for (const tr of trains) {
+    const key = `${tr.line}|${tr.nodes[0].station}`;
+    if (!starts.has(key)) starts.set(key, []);
+    starts.get(key).push(tr);
+  }
+  const ends = trains.map((tr) => ({ tr, ready: tr.arr[tr.arr.length - 1] + TRAIN_TYPES[tr.type].turnaround }))
+    .sort((x, y) => x.ready - y.ready);
+  const next = new Map(); // Linie|Bahnhof → Index der ersten noch möglichen Abfahrt
+  for (const { tr, ready } of ends) {
+    const key = `${tr.line}|${tr.nodes[tr.nodes.length - 1].station}`;
+    const list = starts.get(key);
+    if (!list) continue;
+    let k = next.get(key) ?? 0;
+    while (k < list.length && list[k].dep[0] < ready) k++;
+    next.set(key, k);
+    while (k < list.length && list[k].vehicleFrom) k++;
+    if (k === list.length || list[k].dep[0] > ready + MAX_TURN_GAP) continue;
+    list[k].vehicleFrom = tr;
+    tr.vehicleTo = list[k];
   }
 }

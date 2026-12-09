@@ -14,6 +14,16 @@ export const LEVEL_COLORS = {
 };
 
 const PICK_RADIUS_PX = 15;
+const POPUP_MIN_HEIGHT = 220; // darunter Leiste statt Popup
+const POPUP_MAX_HEIGHT = 420;
+const POPUP_CHROME_PX = 60; // Rand und Spitze des Popups
+// Markergröße nach DB-Bahnhofskategorie (ohne Kategorie bzw. ab 4: 2 px) bei Zoomstufe 6; je zwei Zoomstufen
+// Faktor 2, begrenzt auf STATION_SCALE. Auf kleinen Bildschirmen (geringer Zoom) überdecken sich die Marker sonst.
+const STATION_RADIUS = { 1: 5, 2: 4, 3: 3 };
+const STATION_SCALE = [0.6, 1.6];
+const zoomScale = (zoom) => Math.min(STATION_SCALE[1], Math.max(STATION_SCALE[0], 2 ** ((zoom - 6) / 2)));
+const stationRadius = (category, zoom) => (STATION_RADIUS[category] ?? 2) * zoomScale(zoom);
+const SINGLE_TRACK_WEIGHT = 7; // Randbreite eingleisiger Engpässe bei Zoomstufe 6, skaliert wie die Bahnhöfe
 
 // Stützpunkte eines Abschnitts zwischen km start und end (ab a).
 function slice(edge, start, end) {
@@ -39,34 +49,49 @@ export function createMap(element, { germany, network }) {
   };
   fit();
   map.attributionControl.setPrefix(false);
-  map.attributionControl.addAttribution('Bahnhöfe: Deutsche Bahn (CC BY 4.0) · Strecken: DB Netz AG, Geo-Streckennetz 2019 (CC BY 4.0) · Grenzen: Natural Earth · <a href="https://leafletjs.com">Leaflet</a>');
+  map.attributionControl.addAttribution('Fahrplan: DELFI e.V. via gtfs.de (CC BY 4.0) · Bahnhöfe: Deutsche Bahn (CC BY 4.0) · Strecken: DB Netz AG, Geo-Streckennetz 2019 (CC BY 4.0) · Grenzen: Natural Earth · <a href="https://leafletjs.com">Leaflet</a>');
 
   const latLng = (id) => {
     const s = network.stationById.get(id);
     return [s.lat, s.lon];
   };
   // Eingleisige Engpässe als heller Rand unter der Strecke.
-  for (const e of network.edges) {
-    for (const s of e.singleTrack) {
-      L.polyline(slice(e, s.start, s.end), { color: '#9fb3c8', weight: 7, opacity: 0.35, interactive: false }).addTo(map);
-    }
-  }
+  const singleTrackLines = network.edges.flatMap((e) => e.singleTrack.map((s) =>
+    L.polyline(slice(e, s.start, s.end), { color: '#9fb3c8', weight: SINGLE_TRACK_WEIGHT * zoomScale(map.getZoom()), opacity: 0.35, interactive: false }).addTo(map)));
+  const edgeLevels = network.edges.map(() => null);
+  const stationLevels = new Map();
   const edgeLines = network.edges.map((e) =>
     L.polyline(e.geometry, { color: LEVEL_COLORS.grey, weight: 3, opacity: 0.9, interactive: false }).addTo(map)
   );
   const stationMarkers = new Map(network.stations.map((s) => [
     s.id,
     L.circleMarker([s.lat, s.lon], {
-      radius: s.category === 1 ? 5 : 3.5,
+      radius: stationRadius(s.category, map.getZoom()),
       color: '#0b1118',
-      weight: 1.5,
+      weight: 1.5 * zoomScale(map.getZoom()),
       fillColor: LEVEL_COLORS.grey,
       fillOpacity: 1
     }).bindTooltip(s.name, { direction: 'top' }).addTo(map)
   ]));
 
-  // Züge auf eigener Canvas-Ebene, da sie jedes Frame neu gezeichnet werden.
-  const canvas = L.DomUtil.create('canvas', 'train-layer', map.getContainer());
+  // Leiste am unteren Kartenrand für Popup-Inhalte, wenn über dem Klickpunkt zu wenig Platz ist.
+  const sheet = L.DomUtil.create('div', 'map-sheet', map.getContainer());
+  sheet.hidden = true;
+  L.DomEvent.disableClickPropagation(sheet);
+  L.DomEvent.disableScrollPropagation(sheet);
+  map.on('popupopen', () => { sheet.hidden = true; });
+
+  map.on('zoomend', () => {
+    for (const s of network.stations) stationMarkers.get(s.id)?.setRadius(stationRadius(s.category, map.getZoom())).setStyle({ weight: 1.5 * zoomScale(map.getZoom()) });
+    for (const line of singleTrackLines) line.setStyle({ weight: SINGLE_TRACK_WEIGHT * zoomScale(map.getZoom()) });
+  });
+
+  // Züge auf eigener Canvas-Ebene, da sie jedes Frame neu gezeichnet werden. Eigene Ebene unter Tooltips und
+  // Popups (zIndex 650/700), über Strecken und Bahnhöfen.
+  const trainPane = map.createPane('trains');
+  trainPane.style.zIndex = 640;
+  trainPane.style.pointerEvents = 'none';
+  const canvas = L.DomUtil.create('canvas', 'train-layer', trainPane);
   const ctx = canvas.getContext('2d');
   function resize() {
     const size = map.getSize();
@@ -97,16 +122,40 @@ export function createMap(element, { germany, network }) {
       network = next;
     },
 
-    popup(latlng, html) {
-      L.popup({ className: 'train-popup' }).setLatLng(latlng).setContent(html).openOn(map);
+    // content: HTML-Text oder DOM-Element. Popups öffnen nach oben, und die Karte lässt sich wegen der Begrenzung
+    // auf Deutschland nicht beliebig verschieben. Reicht der Platz über dem Punkt nicht (kleine Bildschirme,
+    // Klick nahe am oberen Rand), erscheint der Inhalt stattdessen als Leiste am unteren Kartenrand.
+    popup(latlng, content) {
+      const space = map.latLngToContainerPoint(latlng).y - POPUP_CHROME_PX;
+      if (space >= POPUP_MIN_HEIGHT) {
+        sheet.hidden = true;
+        L.popup({ className: 'train-popup', maxWidth: 300, maxHeight: Math.min(POPUP_MAX_HEIGHT, space) })
+          .setLatLng(latlng).setContent(content).openOn(map);
+        return;
+      }
+      map.closePopup();
+      const close = L.DomUtil.create('button', 'sheet-close');
+      close.type = 'button';
+      close.textContent = '×';
+      close.addEventListener('click', () => { sheet.hidden = true; });
+      sheet.replaceChildren(close, content);
+      sheet.hidden = false;
     },
 
     // stops: Menge der Bahnhöfe mit Halt; Bahnhöfe ohne Halt werden hohl gezeichnet.
+    // Nur geänderte Stile setzen (jeder setStyle zeichnet die Canvas-Ebene neu).
     setStatus(status, stops) {
-      status.edges.forEach((level, i) => edgeLines[i].setStyle(level === 'closed'
-        ? { color: LEVEL_COLORS.closed, opacity: 0.35, dashArray: '3 6', weight: 2 }
-        : { color: LEVEL_COLORS[level], opacity: 0.9, dashArray: null, weight: level === 'dim' ? 2 : 3 }));
+      status.edges.forEach((level, i) => {
+        if (edgeLevels[i] === level) return;
+        edgeLevels[i] = level;
+        edgeLines[i].setStyle(level === 'closed'
+          ? { color: LEVEL_COLORS.closed, opacity: 0.35, dashArray: '3 6', weight: 2 }
+          : { color: LEVEL_COLORS[level], opacity: 0.9, dashArray: null, weight: level === 'dim' ? 2 : 3 });
+      });
       for (const [id, level] of status.stations) {
+        const style = stops.has(id) ? level : 'nostop';
+        if (stationLevels.get(id) === style) continue;
+        stationLevels.set(id, style);
         stationMarkers.get(id).setStyle(stops.has(id)
           ? { fillColor: LEVEL_COLORS[level], fillOpacity: 1, color: '#0b1118' }
           : { fillOpacity: 0, color: LEVEL_COLORS.closed });
@@ -131,6 +180,8 @@ export function createMap(element, { germany, network }) {
     // highlight: id einer Störung; dann nur Züge mit Verspätung aus dieser Störung farbig (nach ihrem Anteil).
     drawTrains(sim, highlight = null) {
       const size = map.getSize();
+      // Die Ebene verschiebt sich mit der Karte; Ausgleich, damit Containerkoordinaten gelten.
+      L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
       ctx.clearRect(0, 0, size.x, size.y);
       for (const tr of sim.active) {
         const p = map.latLngToContainerPoint(trainLatLng(tr));
@@ -141,6 +192,7 @@ export function createMap(element, { germany, network }) {
           ? (share >= 1 ? LEVEL_COLORS[delayLevel(share)] : LEVEL_COLORS.dim)
           : LEVEL_COLORS[delayLevel(liveDelay(tr, sim.t))];
         ctx.fill();
+        if (highlight && share < 1) continue; // nicht betroffene Züge ohne Rand, damit die Ausbreitung hervortritt
         ctx.lineWidth = 1;
         ctx.strokeStyle = tr.type === 'RE' ? '#0b1118' : '#ffffff';
         ctx.stroke();

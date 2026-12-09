@@ -30,16 +30,18 @@ export const RECOVERED_BELOW = 2;
 export const REROUTE_MARGIN = 10;
 
 export class Simulation {
+  // trips: Fahrtvorlagen (applyConfig bzw. buildTrip). Fahrten, die vor start beginnen, entfallen.
   // manual: [{ t, type, target }] manuell ausgelöste Störungen, die zum Zeitpunkt t eintreten.
   constructor({
-    network, lines, seed = 1, start = 5 * 60, randomIncidentsPerHour = 0,
+    network, trips, seed = 1, start = 5 * 60, randomIncidentsPerHour = 0,
     headway = HEADWAY_MIN, connectionWait = CONNECTION_WAIT, reroute = true, manual = []
   }) {
     this.headway = headway;
     this.connectionWait = connectionWait;
     this.reroute = reroute;
     this.network = network;
-    this.lines = lines;
+    this.trips = trips;
+    this.start = start;
     this.rng = mulberry32(seed);
     this.manualRng = mulberry32((seed + 0x9e3779b9) >>> 0);
     this.manual = [...manual].sort((x, y) => x.t - y.t);
@@ -77,7 +79,8 @@ export class Simulation {
     }
     while (this.generatedUntilDay < Math.floor((t + 60) / DAY)) {
       this.generatedUntilDay += 1;
-      this.pending.push(...generateTrains(this.network, this.lines, this.generatedUntilDay));
+      this.pending.push(...generateTrains(this.trips, this.generatedUntilDay, this.start));
+      this.pending.sort((x, y) => x.dep[0] - y.dep[0]);
     }
     while (this.pending.length && this.pending[0].dep[0] <= t) {
       const tr = this.pending.shift();

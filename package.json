@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "build:data": "node tools/build-data.mjs",
-    "build:geometry": "node tools/build-geometry.mjs",
-    "build:timetable": "node tools/optimize-offsets.mjs",
-    "test": "node --test",
+    "build:network": "node tools/build-network.mjs",
+    "test": "node --test test/*.test.mjs",
     "serve": "python3 -m http.server 8000"
   },
   "devDependencies": {

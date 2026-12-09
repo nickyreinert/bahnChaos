@@ -1,6 +1,6 @@
 # BAHNCHAOS
 
-Interaktive Simulation des deutschen Fernverkehrs- und RE-Netzes im Browser. Man beobachtet den Betrieb, löst Störungen aus, verfolgt ihre Ausbreitung über Züge, Umläufe und Anschlüsse und vergleicht dieselben Störungen in verschieden stark ausgedünnten Netzen.
+Interaktive Simulation des deutschen Fernverkehrs- und RE-Netzes im Browser, mit dem echten Fahrplan eines Werktags. Man beobachtet den Betrieb, löst Störungen aus, verfolgt ihre Ausbreitung über Züge, Umläufe und Anschlüsse und vergleicht dieselben Störungen in verschieden stark ausgedünnten Netzen.
 
 ## Starten
 
@@ -22,16 +22,17 @@ Keine Build-Schritte, keine externen Server zur Laufzeit. Leaflet liegt in `asse
 Aufbau: Kopfzeile mit Uhr, Zeitsteuerung und Hauptkennzahlen (immer sichtbar), Karte, Seitenleiste. Die Seitenleiste hat oben vier Reiter (Störung, Netz, Vergleich, Info) und darunter dauerhaft das **Lagebild**; beide Bereiche scrollen getrennt. Ein Klick auf den aktiven Reiter klappt ihn ein, dann hat das Lagebild die ganze Höhe. Auf schmalen Bildschirmen (≤ 800 px) bleibt die Kopfzeile oben fixiert, darunter folgen Karte, Reiter und Lagebild.
 
 - **Zeit**: Pause, Tempo (1 Simulationsminute bis 4 Stunden pro Sekunde), „−1 h“ und Zeitleiste. Die Zeitleiste reicht von 05:00 bis zur weitesten erreichten Zeit; Zurückspulen baut die Simulation mit gleichem Seed und gleichen manuellen Störungen neu auf und spult vor. Der Ablauf ist deterministisch, also identisch.
-- **Störung**: Typ und Ort wählen, „Auslösen“. Ort ist ein Bahnhof aus der Liste, „zufällig“ oder „auf der Karte wählen“ (dann einmal auf Strecke, Bahnhof, Ort oder Zug klicken, Esc bricht ab). An einem Bahnhof sperren/verlangsamen Streckenereignisse alle angrenzenden Abschnitte, Unwetter wirkt im Radius 80 km, Zugereignisse treffen einen Zug am Bahnhof oder auf einem angrenzenden Abschnitt. Dazu Rate der Zufallsstörungen, Seed und Neustart.
+- **Störung**: Typ und Ort wählen, „Auslösen“. Ort ist ein Bahnhof aus der Liste oder „zufällig“. An einem Bahnhof sperren/verlangsamen Streckenereignisse alle angrenzenden Abschnitte, Unwetter wirkt im Radius 80 km, Zugereignisse treffen einen Zug am Bahnhof oder auf einem angrenzenden Abschnitt. Dazu Rate der Zufallsstörungen, Seed und Neustart.
+- **Klick in die Karte**: Popup für das, was im Umkreis von 15 px liegt: Zug (Linie, Ziel, nächster Halt, Verspätung und deren Ursachen), Bahnhof, sonst Streckenabschnitt, sonst der Ort. Darunter eine Auswahl der dort möglichen Störungen: Zugausfall und verspäteter Zug für den getroffenen Zug, Streckenereignisse für alle Abschnitte am Bahnhof bzw. für den getroffenen Abschnitt, Unwetter um den Bahnhof bzw. um den Klickpunkt. „Störung auslösen“ löst sie aus und wählt sie im Lagebild; die Karte zeigt ab dann ihre Ausbreitung (siehe Lagebild). Reicht der Platz über dem Klickpunkt nicht (Smartphone, Klick nahe am oberen Rand), erscheint der Inhalt als Leiste am unteren Kartenrand.
 - **Netz**: Szenario oder eigene Einstellung (siehe [Infrastruktur und Szenarien](#infrastruktur-und-szenarien)); „Netz auf der Karte bearbeiten“: Bahnhof anklicken schaltet den Halt um, Strecke anklicken legt sie still bzw. reaktiviert sie. Eigene Konfigurationen lassen sich speichern.
 - **Vergleich**: zwei Szenarien über 1–30 Seeds je einen Tag (05:00–24:00), wahlweise mit den manuellen Störungen der Sitzung. Ausgabe Mittelwert (min–max), Berechnung im Web Worker.
 - **Lagebild**: Kennzahlen und alle Störungen, getrennt nach *aktiv*, *wirkt nach* (vorbei, aber Züge tragen noch Verspätung daraus) und *erholt* (mit Erholungszeit). Je Störung: betroffene Züge, verursachte Verspätungsminuten, verpasste Anschlüsse, Umleitungen, Bahnhöfe mit Ankünften ≥ 6 min. **Klick auf eine Störung** färbt die Karte nach der Verspätung, die Züge und Bahnhöfe aus genau dieser Störung tragen; alles andere wird abgeblendet.
-- **Klick auf einen Zug**: Linie, nächster Halt, Verspätung und deren Ursachen.
 - Einstellungen und eigene Szenarien liegen im LocalStorage; manuelle Störungen gelten nur für die Sitzung.
 
 ## Was enthalten ist
 
-- 84 Bahnhöfe, 113 Streckenabschnitte (zusammen 7.622 km reale Gleislänge), 71 Linien (23 ICE/IC, 48 RE).
+- Echter Fahrplan eines Werktags (Mittwoch, 16.12.2026) aus den GTFS-Daten von gtfs.de/DELFI: Fernverkehr vollständig, aus dem Regionalverkehr alle RE-Linien. 7.810 Fahrten auf 289 Linien (47 ICE/ECE, 17 IC/EC/RJ/EN, 225 RE).
+- 2.316 Bahnhöfe (alle Halte dieser Fahrten mit Gleis im Datensatz), 2.570 Streckenabschnitte, zusammen 21.591 km.
 - Linienführung, Länge, Höchstgeschwindigkeit und Gleisanzahl jedes Abschnitts aus dem DB-Datensatz Geo-Streckennetz.
 - Fahrzeugumläufe, Anschlüsse, eingleisige Engpässe, Umleitungen um gesperrte Abschnitte.
 - Alle sieben Störungstypen aus dem Konzept, zufällig oder manuell.
@@ -41,9 +42,10 @@ Aufbau: Kopfzeile mit Uhr, Zeitsteuerung und Hauptkennzahlen (immer sichtbar), K
 
 Nicht enthalten, mit Grund:
 
-- **Regionalbahn, S-Bahn, Güterverkehr.** RB und S-Bahn halten an Bahnhöfen, die nicht im Graphen sind. Überholen ist im Modell nur an den 84 Knoten möglich; ein langsamer RB auf einem 80-km-Abschnitt würde jeden schnelleren Zug dahinter für die ganze Länge aufhalten, was es in der Realität wegen Überholgleisen unterwegs nicht gibt. Ohne Daten zu Überholbahnhöfen wäre das Ergebnis eine Modellverzerrung, keine Erkenntnis. S-Bahnen fahren zudem in den großen Knoten meist auf eigenen Gleisen.
+- **Regionalbahn, S-Bahn, Güterverkehr.** Bewusst nicht übernommen. Überholen ist im Modell nur an Bahnhöfen möglich; ein langsamer RB hält einen schnelleren Zug dahinter bis zum nächsten Bahnhof auf. Mit 2.316 Knoten liegen Bahnhöfe jetzt deutlich dichter als vorher (84), ob das für RB als Überholmöglichkeit reicht, ist nicht geprüft. S-Bahnen fahren in den großen Knoten meist auf eigenen Gleisen, die der Datensatz als S-Bahn-Strecken führt und die hier nicht verwendet werden.
+- **Halte ohne Gleis im Datensatz.** 378 GTFS-Halte haben kein Gleis im Umkreis von 0,8 km: Ausland, Strecken anderer Eigentümer (z. B. Murgtalbahn), S-Bahn-Strecken (z. B. Flughafen München) und nach 2019 eröffnete Halte (z. B. Merklingen). Fahrten werden dort geteilt bzw. enden an der Grenze.
 - **Bahnhofsgleiskapazität.** Die Zahl der Bahnsteiggleise je Bahnhof liegt in den verwendeten Daten nicht vor.
-- **Parallele Strecken zwischen zwei Bahnhöfen** (z. B. Neubau- und Altstrecke): Je Bahnhofspaar gibt es genau einen Weg. Ausweichen ist nur über andere Bahnhofspaare möglich (Umleitung).
+- **Mehrere Gleise je Richtung.** Ein Abschnitt hat je Richtung ein Gleis. Neubau- und Altstrecke zwischen denselben Bahnhöfen sind getrennte Abschnitte, wenn ihre vorherrschenden Streckennummern verschieden sind (11 Fälle), viergleisige Strecken unter einer Streckennummer nicht.
 
 ## Modell
 
@@ -51,7 +53,7 @@ Zeitschritt `DT = 0.25` min. Fortpflanzung entsteht ausschließlich aus Regeln (
 
 1. Mindestzugfolgezeit je Abschnitt und Richtung: 3 min (2–8 min einstellbar).
 2. Kein Überholen auf dem Abschnitt, Mindestabstand 2 km zum vorausfahrenden Zug. Überholen nur in Bahnhöfen.
-3. Keine Abfahrt vor Planzeit.
+3. Keine Abfahrt vor Planzeit, auch nicht an Durchfahrten (deren Planzeit liegt anteilig nach Modellfahrzeit zwischen den umgebenden Halten).
 4. Umlauf: Die erste Abfahrt einer Fahrt wartet auf das Fahrzeug der Vorfahrt plus Mindestwendezeit.
 5. Eingleisige Engpässe: Ein Zug fährt nur ein, wenn kein Gegenzug darin ist. Wartet ein Gegenzug, folgen keine weiteren Züge derselben Richtung nach (abwechselnde Freigabe).
 6. Anschlüsse: Ein Zug wartet bis zu 3 min (0–10 min einstellbar) auf verspätete Zubringer. Kommt der Zubringer später, fährt er ab; der Anschluss gilt als verpasst.
@@ -76,57 +78,66 @@ Ein Anschluss besteht zwischen einer ankommenden und einer abfahrenden Fahrt ver
 
 ### Eingleisigkeit
 
-`tools/build-geometry.mjs` übernimmt die Gleisanzahl aus dem Datensatz in das Profil jedes Abschnitts. Engpass im Modell ist jedes zusammenhängend eingleisige Stück ab 5 km. Kürzere eingleisige Stücke liegen in den Daten an Knoten und Abzweigen; vermutlich (nicht geprüft) sind es überwiegend Verbindungskurven, die im Betrieb je Richtung getrennt liegen. Ergebnis: vier Abschnitte mit zusammen ca. 113 km Engpass (Braunschweig – Wolfsburg 20,5 km, Leipzig – Chemnitz 37,6 + 19,7 km, Berlin – Cottbus 27,0 km, Neustrelitz – Rostock 8,0 km). Ob jedes davon real eingleisig ist, ist nicht geprüft; die Werte stammen aus dem Datensatz entlang des gewählten Weges. Kreuzungsbahnhöfe innerhalb eines Engpasses kennt das Modell nicht; ein Engpass ist also strenger als die reale Strecke. Die Wegsuche bevorzugt zweigleisige Strecken (Fahrzeitaufschlag ×1,2 auf eingleisige), wo es eine Parallelstrecke gibt.
+`tools/build-network.mjs` übernimmt die Gleisanzahl aus dem Datensatz in das Profil jedes Abschnitts. Engpass im Modell ist jedes zusammenhängend eingleisige Stück ab 5 km. Kürzere eingleisige Stücke liegen in den Daten an Knoten und Abzweigen; vermutlich (nicht geprüft) sind es überwiegend Verbindungskurven, die im Betrieb je Richtung getrennt liegen. Ergebnis: 355 Abschnitte mit zusammen 3.208 km Engpass (eingleisig insgesamt 4.470 km). Gekreuzt wird an jedem Bahnhof des Modells, also an jedem Halt einer übernommenen Fahrt. Kreuzungsbahnhöfe ohne Personenhalt kennt das Modell nicht; ein Engpass kann also strenger sein als die reale Strecke. Die Wegsuche bevorzugt zweigleisige Strecken (Fahrzeitaufschlag ×1,2 auf eingleisige), wo es eine Parallelstrecke gibt.
 
 ### Modellannahmen (nicht verifiziert, bewusst vereinfacht)
 
 | Annahme | Wert | Ort |
 | --- | --- | --- |
-| Weg zwischen zwei Bahnhöfen | schnellster Weg im Gleisnetz bei Höchstgeschwindigkeit; reine Güterstrecken ×1,5, eingleisige ×1,2 Fahrzeitaufschlag | `tools/build-geometry.mjs` |
-| Streckengeschwindigkeit | Obergrenze des Geschwindigkeitsbands der Daten (z. B. „ab 120 bis 160 km/h“ → 160); ohne Angabe 100 km/h | `tools/build-geometry.mjs` |
+| Weg zwischen zwei Halten | schnellster Weg im Gleisnetz bei min(Streckengeschwindigkeit, Zug-vmax); reine Güterstrecken ×1,5, eingleisige ×1,2, für RE Schnellfahrstrecken (ab 250 km/h) ×1,5 Fahrzeitaufschlag; Gleis weiter weg vom Halt als das nächste: Mehrentfernung bei 4 km/h als Zugangszeit | `tools/build-network.mjs` |
+| Durchfahrt | ein Weg durchfährt einen Halt, wenn er einen Stützpunkt näher als 0,4 km berührt, auf einer Streckennummer, auf der der Halt bedient wird | `tools/build-network.mjs` |
+| Halt ↔ DB-Station | nächste DB-Station (RIL100, Kategorie) im Umkreis von 0,4 km; 79 Halte ohne Zuordnung, sie haben keine Kategorie | `tools/build-network.mjs` |
+| Streckengeschwindigkeit | Obergrenze des Geschwindigkeitsbands der Daten (z. B. „ab 120 bis 160 km/h“ → 160); ohne Angabe 100 km/h | `tools/build-network.mjs` |
 | Eingleisiger Engpass | zusammenhängend ab 5 km, ohne Kreuzungsmöglichkeit | `js/network.js` |
 | Mindestwendezeit | ICE/IC 15 min, RE 5 min | `js/trains.js` |
 | Umlauf bei Ausfall der Vorfahrt | Ersatzfahrzeug steht bereit | `js/simulation.js` |
+| Umlauf | nicht in den Daten; gebildet: Fahrzeug geht an die früheste freie Fahrt derselben Linie ab dem Endbahnhof, frühestens nach Mindestwendezeit, höchstens 60 min danach | `js/trains.js` |
 | Umläufe über Nacht | keine; erste Fahrten des Tages starten aus der Abstellung | `js/trains.js` |
 | Zug-vmax | ICE 300, IC 200, RE 160 km/h; keine Beschleunigungsphasen | `js/trains.js` |
-| Fahrzeitreserve | 7 % | `js/trains.js` |
-| Haltezeit plan/minimal | ICE/IC 2/1 min, RE 1/0,5 min | `js/trains.js` |
+| Fahrzeitreserve | Differenz zwischen Planzeit der Daten und Modellfahrzeit; 7 % nur für Planzeiten, die das Modell selbst bildet (Umleitung um stillgelegte Abschnitte) | `js/trains.js` |
+| Haltezeit | planmäßig aus den Daten; minimal ICE/IC 1 min, RE 0,5 min | `js/trains.js` |
 | Anschluss | Übergang 5–30 min, Wartezeit 3 min für alle Zuggattungen | `js/trains.js`, `js/simulation.js` |
 | Umleitung | wenn ≥ 10 min schneller als Abwarten; Sperrende bekannt | `js/simulation.js` |
-| Linienverlauf, Takt, Betriebszeiten | selbst definiert, an reale Relationen angelehnt, keine echten Fahrpläne | `data/timetable.json` |
+| Fahrplan | jeder Simulationstag fährt den Fahrplan vom Mittwoch, 16.12.2026; Fahrten, die vor 05:00 beginnen, fehlen am ersten Tag | `data/timetable.json`, `js/simulation.js` |
+| Linie | Fernverkehr: Liniennummer (z. B. „ICE 20“; ohne Nummer „IC“, „ICE“ als je eine Linie); RE: Liniennummer je Betreiber | `tools/build-network.mjs` |
 | Störungsdauer, -wirkung, -häufigkeit | siehe `INCIDENT_TYPES` | `js/incidents.js` |
 | Pünktlichkeitsgrenze | < 6 min (DB-Definition) | `js/simulation.js` |
 | Erholt | kein Zug mehr ≥ 2 min Verspätung aus der Störung | `js/simulation.js` |
 
 Folgen der Vereinfachungen:
 
-- Fahrzeiten sind kürzer als real (keine Beschleunigung, Obergrenze des Geschwindigkeitsbands).
-- Je Bahnhofspaar gibt es genau einen Weg. Parallele Neubau- und Altstrecken sind nicht getrennt; RE fahren dort, wo das Modell den schnellsten Weg wählt. Beispiel: Magdeburg – Berlin läuft über Stendal und die Schnellfahrstrecke (163 km), nicht über Brandenburg (143 km); die Fahrzeit bei Höchstgeschwindigkeit ist auf beiden Wegen fast gleich.
-- Datenstand 10/2019: Später eröffnete oder ausgebaute Strecken fehlen, u. a. die Neubaustrecke Wendlingen – Ulm (Stuttgart – Ulm läuft über die Filstalbahn, max. 160 km/h).
+- Modellfahrzeiten sind kürzer als real (keine Beschleunigung, Obergrenze des Geschwindigkeitsbands). Züge fahren deshalb meist vor Plan und warten an Halten und Durchfahrten auf die Planzeit.
+- Der Weg zwischen zwei Halten ist der schnellste nach den Regeln oben, nicht der im Fahrplan tatsächlich gefahrene (den enthalten die Daten nicht). Bei Fahrten mit vielen Halten legen die Halte den Weg weitgehend fest, bei langen Abschnitten ohne Halt nicht.
+- Durchfahrten sind heuristisch erkannt. Wo Alt- und Neubaustrecke unter derselben Streckennummer laufen oder sehr nah beieinander liegen, kann eine Fahrt einen Bahnhof „durchfahren“, an dem sie real auf eigenen Gleisen vorbeifährt; dann teilt sie sich dort Abschnitte mit dem Regionalverkehr. Nicht systematisch geprüft.
+- Datenstand 10/2019: Später eröffnete oder ausgebaute Strecken fehlen, u. a. die Neubaustrecke Wendlingen – Ulm (Stuttgart – Ulm läuft über die Filstalbahn, max. 160 km/h). Bei 164 von 87.249 Haltepaaren (0,2 %) ist die Planzeit kürzer als die Modellfahrzeit, die Fahrt wird dort planmäßig verspätet. Größte Fälle: Berlin Südkreuz – Blankenfelde und – Flughafen BER (vermutlich, weil die Dresdner Bahn in den Daten fehlt; nicht geprüft), Stuttgart – Ulm, Horka – Hoyerswerda.
+
+### Konflikte ohne Störung
+
+Der echte Fahrplan läuft im Modell nicht konfliktfrei (Messung `heute`, Seed 1, keine Störungen, 05:00–24:00): 99,7 % pünktliche Ankünfte, 20.190 min Folgeverspätung bei 80.764 Ankünften (Ø 0,16 min Ankunftsverspätung). Davon entfallen 9.855 min auf Warten auf Zubringer, 9.430 min auf Warten vor der Einfahrt in einen Abschnitt (Mindestzugfolgezeit oder Abstand), 890 min auf Warten auf dem Abschnitt (Engpass, Vordermann), 16 min auf Fahrzeuge. Schwerpunkte sind dichte Knoten (Berlin Stadtbahn, Köln, Duisburg, Essen) und eingleisige Strecken. Ursachen im Modell: einheitliche Mindestzugfolgezeit von 3 min (real in dichten Knoten kürzer), ein Gleis je Richtung und Abschnitt, Überholen nur an Bahnhöfen, Kreuzen nur an Bahnhöfen mit Halt. Diese Folgeverspätung ist ein Modellartefakt, kein Befund; sie liegt in allen Messwerten unten mit drin.
 
 ## Infrastruktur und Szenarien
 
-`js/infrastructure.js` erzeugt aus den unveränderten Basisdaten und einer Konfiguration Netz und Linien:
+`js/infrastructure.js` erzeugt aus den unveränderten Basisdaten und einer Konfiguration Netz und Fahrten:
 
 | Stellschraube (Konzept) | Konfiguration | Wirkung |
 | --- | --- | --- |
-| Streckennetz | `closedEdges` | stillgelegte Abschnitte; eine Linie zerfällt dort in Teilstücke, die mit unverändertem Fahrplan fahren. Mit `rerouteClosed` fährt sie stattdessen einen Umweg ohne Halt, wenn er höchstens doppelt so lange dauert und keinen Bahnhof der Linie berührt; der Fahrplan dahinter verschiebt sich um die Mehrfahrzeit |
-| Bahnhofsdichte | `closedStations` | Bahnhöfe ohne Halt; Züge fahren durch. Ist der Bahnhof Endpunkt einer Linie, wird dort weiter gehalten |
-| Taktfrequenz | `keepShare` | Anteil gefahrener Abfahrten je Linie und Richtung, gleichmäßig über den Tag verteilt (Abfahrt k fährt, wenn `floor(k·keep) ≠ floor((k−1)·keep)`) |
+| Streckennetz | `closedEdges` | stillgelegte Abschnitte; eine Fahrt zerfällt dort in Teilstücke, die mit unverändertem Fahrplan fahren. Mit `rerouteClosed` fährt sie stattdessen einen Umweg ohne Halt, wenn er höchstens doppelt so lange dauert und keinen Bahnhof der Fahrt berührt; die Planzeiten dahinter verschieben sich um die Mehrfahrzeit (mit 7 % Reserve) |
+| Bahnhofsdichte | `closedStations` | Bahnhöfe ohne Halt; Züge fahren ohne Haltezeit durch, spätere Planzeiten bleiben. Ist der Bahnhof Endpunkt einer Fahrt, wird dort weiter gehalten |
+| Taktfrequenz | `keepShare` | Anteil gefahrener Fahrten je Linie, Start- und Zielbahnhof, gleichmäßig über den Tag verteilt (Fahrt k fährt, wenn `floor(k·keep) ≠ floor((k−1)·keep)`) |
 | Zugangebot | `disabledLines` | entfernte Linien |
 | Reservekapazität | `headway` | Mindestzugfolgezeit |
 | Umsteigeverbindungen | `connectionWait` | wie lange Züge auf verspätete Zubringer warten (0 = gar nicht) |
 | Geschwindigkeit | `speedFactor` | Faktor auf alle Streckengeschwindigkeiten |
 | Ausweichmöglichkeiten | `reroute` | Umleitung um gesperrte Abschnitte an/aus |
 
-Szenarioregeln: `mainAxesOnly` legt alle Abschnitte still, die keine ICE-Linie befährt. `stopCategoryMax` hält nur in Bahnhöfen bis zu dieser DB-Bahnhofskategorie.
+Szenarioregeln: `mainAxesOnly` legt alle Abschnitte still, die keine ICE-Fahrt befährt; RE-Fahrten zerfallen dabei in viele Teilstücke auf ICE-Abschnitten, die einzeln als Fahrten zählen. `stopCategoryMax` hält nur in Bahnhöfen bis zu dieser DB-Bahnhofskategorie (Halte ohne DB-Zuordnung: kein Halt).
 
 Gleicher Seed bedeutet in jeder Konfiguration dieselbe Folge von Zufallsstörungen (Zeitpunkt, Typ, Ort); die Zielauswahl verbraucht unabhängig vom Netzzustand gleich viele Zufallszahlen. Manuelle Störungen haben eine eigene Zufallsquelle und werden mit Zeitpunkt und Ziel aufgezeichnet; sie ändern die Folge der Zufallsstörungen nicht. Damit lässt sich genau das Experiment aus dem Konzept machen: gleiche Störung, gleicher Zeitpunkt, gleiche Ausgangslage, unterschiedliche Netzdichte. Für eine einzelne Störung ohne Hintergrundrauschen die Zufallsrate auf 0 setzen.
 
 Einschränkungen:
 
 - Störungen, die einen stillgelegten Abschnitt treffen, bleiben wirkungslos. Die Störungsrate pro Stunde ist für alle Szenarien gleich, nicht pro Streckenkilometer oder Zug skaliert.
-- Der Fahrplan wird bei Ausdünnung nicht neu optimiert.
+- Die Planzeiten bleiben bei Ausdünnung und Stilllegung unverändert (kein neuer Fahrplan).
 - Ein manuell angeklickter Zug existiert in einer anderen Konfiguration eventuell nicht; die Störung entfällt dort.
 
 ### Beobachtungen
@@ -162,37 +173,37 @@ Hier wirkt die Ausweichmöglichkeit stärker als die Netzdichte: Mit Umleitung �
 Erholungszeiten von mehreren Stunden nach einer Sperrung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug, das 80 min Verspätung hat, gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben (bei einer Weichenstörung in Hannover um 08:00, Seed 1: letzter Zug mit ≥ 2 min daraus gegen 22 Uhr). Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang; brauchbar ist nur der Vergleich zwischen Szenarien.
 
 
-### Fahrplankonstruktion
+### Netz und Fahrplan aus den Daten
 
-Die Abfahrtsminuten (`offset`) jeder Linie und Richtung werden von `tools/optimize-offsets.mjs` per Greedy-Suche so gewählt, dass der ungestörte Betrieb des ganzen Tages ohne Folgeverspätung läuft (Test prüft 100 % Pünktlichkeit ohne Störungen). Nach Änderungen an Strecken oder Linien neu ausführen:
+`tools/build-network.mjs` erzeugt `stations.json`, `routes.json`, `geometry.json` und `timetable.json`:
+
+1. Fahrten des Stichtags aus beiden GTFS-Feeds (Fernverkehr vollständig, Regionalverkehr nur Linien „RE…“), doppelt geführte Fahrten (Codesharing) einmal. 8.160 Fahrten, 8.153 ohne Doppelungen.
+2. Jeder Halt (Elternstation) wird der nächsten DB-Station im Umkreis von 0,4 km zugeordnet (RIL100-Kürzel als id, Kategorie) und an das Gleisnetz angebunden. Halte ohne Gleis im Umkreis von 0,8 km entfallen, die Fahrt wird dort geteilt.
+3. Für jedes Paar aufeinanderfolgender Halte und jeden Zugtyp der schnellste Weg im Gleisnetz (Regeln siehe Modellannahmen). Weg länger als 2 × Luftlinie + 10 km: unplausibel, Fahrt dort geteilt (3 Haltepaare).
+4. Jeder Weg wird an den Halten geteilt, die er durchfährt. Abschnitte sind die Stücke dazwischen, je Bahnhofspaar und vorherrschender Streckennummer einer. Eine Fahrt führt die Durchfahrten in `route` mit „-“ und die befahrenen Abschnitte in `legs`.
+
+Ergebnis: 7.810 Fahrten (85 zusätzliche Teilstücke durch Teilung, 257 Reste mit nur einem Halt verworfen). `timetable.json` enthält je Fahrt die Planzeiten an den Halten (`times`: ab, an, ab, …, an in Minuten ab 00:00, über 1440 nach Mitternacht).
 
 ```sh
 npm install
-npm run build:timetable   # einige Minuten
+npm run build:network   # ca. 15 s, kein Netzwerk nötig
 ```
 
 ## Daten und Lizenzen
 
 | Datei | Quelle | Lizenz |
 | --- | --- | --- |
-| `data/stations.json` | DB-Stationsdaten über npm-Paket `db-stations` 5.0.2 | Daten: CC BY 4.0, Deutsche Bahn |
+| `data/raw/gtfs-de-fv-2026-12-05.zip`, `data/raw/gtfs-de-rv-2026-12-05.zip` | GTFS-Feeds „Fernverkehr“ und „Regionalverkehr“ von [gtfs.de](https://gtfs.de), Daten bereitgestellt von DELFI e.V., Stand 05.12.2026, unverändert | CC BY 4.0 |
+| `data/timetable.json` (Fahrten, Planzeiten, Linien) | abgeleitet aus den GTFS-Feeds (gtfs.de, DELFI e.V.) | CC BY 4.0 |
+| `data/stations.json` | Halte aus den GTFS-Feeds; Name, Koordinaten, RIL100-Kürzel und Kategorie aus den DB-Stationsdaten über npm-Paket `db-stations` 5.0.2 | CC BY 4.0, DELFI e.V. / Deutsche Bahn |
 | `data/germany.json` | Natural Earth 1:50m über npm-Paket `world-atlas` 2.0.2 | Public Domain |
 | `data/raw/geo-streckennetz-2019.zip` | „Geo-Streckennetz“, DB Netz AG, Stand 10/2019, unverändert ([FID move, DOI 10.57806/4i2fe29f](https://doi.org/10.57806/4i2fe29f)) | CC BY 4.0, DB Netz AG |
 | `data/geometry.json` (Länge, Geschwindigkeit, Gleisanzahl, Linienführung) | abgeleitet aus „Geo-Streckennetz“, DB Netz AG, Stand 10/2019 ([FID move, DOI 10.57806/4i2fe29f](https://doi.org/10.57806/4i2fe29f)) | CC BY 4.0, DB Netz AG |
-| `data/routes.json` (welche Bahnhöfe verbunden sind), `data/timetable.json` | selbst definiert | – |
+| `data/routes.json` (welche Bahnhöfe verbunden sind) | abgeleitet aus GTFS-Feeds und Geo-Streckennetz | CC BY 4.0 |
+| `data/scenarios.json` | selbst definiert | – |
 | `assets/vendor/leaflet/` | Leaflet 1.9.4 | BSD-2-Clause |
 
-`npm run build:data` erzeugt `stations.json`, `germany.json` und die Leaflet-Kopie neu.
-
-`data/geometry.json` neu erzeugen (nötig nach Änderungen an `routes.json` oder `stations.json`, danach `npm run build:timetable`):
-
-```sh
-npm run build:geometry
-```
-
-Das Skript liest die Rohdaten aus `data/raw/geo-streckennetz-2019.zip` (unveränderte Dateien `strecken_polyline.shp/.shx/.dbf/.prj`, Quelle siehe oben) und braucht kein Netzwerk.
-
-Das Skript gibt je Abschnitt Länge, Umwegfaktor zur Luftlinie, eingleisige Kilometer und die befahrenen DB-Streckennummern aus. Abschnitte mit Umwegfaktor über ~1,5 sollten geprüft werden.
+`npm run build:data` erzeugt `germany.json` und die Leaflet-Kopie neu, `npm run build:network` Bahnhöfe, Abschnitte und Fahrplan (siehe [Netz und Fahrplan aus den Daten](#netz-und-fahrplan-aus-den-daten)). Das Skript liest die Rohdaten aus `data/raw/` (Geo-Streckennetz: unveränderte Dateien `strecken_polyline.shp/.shx/.dbf/.prj`) und gibt Kennzahlen zur Prüfung aus (Halte ohne Gleis, geteilte Fahrten, Haltepaare mit Planzeit unter Modellfahrzeit).
 
 Der aktuellere Datensatz StreckeDB (DB InfraGO, über das BKG) ist nicht verwendbar: Die Nutzungsbedingungen erlauben die Nutzung nur Bundesbehörden und verbieten die Weitergabe.
 
@@ -204,9 +215,9 @@ css/main.css, css/map.css
 js/app.js          Oberfläche, Taktung, Eingaben
 js/map.js          Leaflet-Darstellung, Trefferprüfung bei Klicks
 js/network.js      Graph aus Bahnhöfen und Abschnitten, Geschwindigkeitsprofil, Position auf der Linie
-js/trains.js       Zugtypen, Fahrplanberechnung, Zugerzeugung je Tag
+js/trains.js       Zugtypen, Fahrten aus dem Fahrplan, Zugerzeugung je Tag, Umläufe, Anschlüsse
 js/simulation.js   Simulationskern (ohne DOM, läuft in Node)
-js/infrastructure.js  Konfiguration → Netz und Linien, Szenarioregeln
+js/infrastructure.js  Konfiguration → Netz und Fahrten, Szenarioregeln
 js/routing.js      schnellster Weg im Netzgraphen (Umleitungen)
 js/compare.js      Mehrfachläufe und Zusammenfassung für den Szenarienvergleich
 js/compare-worker.js  Web Worker für den Vergleich
@@ -214,9 +225,9 @@ js/incidents.js    Störungstypen und Wirkungen
 js/metrics.js      Kennzahlen, Zustandsfarben, Hervorhebung einer Störung, Erholungszeit
 js/rng.js          deterministischer Zufallsgenerator
 data/              stations, routes, geometry, timetable, germany, scenarios
-data/raw/          Rohdaten Geo-Streckennetz (Zip)
-tools/             Datenaufbereitung, Geometrie aus Geo-Streckennetz, Fahrplanoptimierung
-test/              node:test
+data/raw/          Rohdaten Geo-Streckennetz und GTFS (Zip)
+tools/             Datenaufbereitung; build-network.mjs: Netz und Fahrplan aus GTFS und Geo-Streckennetz
+test/              node:test (helpers.mjs: Hilfen für Testnetze)
 ```
 
 ## Tests
