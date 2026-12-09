@@ -26,6 +26,9 @@
           <option value="240">4 h/s</option>
           <option value="1440">24 h/s</option>
         </select>
+        <button id="btn-share" type="button" class="icon" title="Link teilen (Seed, Rate, Tempo, Netz, manuelle Störungen)" aria-label="Link teilen">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 13v6h14v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <button id="btn-shot" type="button" class="icon" title="Bildschirm als Bild herunterladen" aria-label="Bildschirm als Bild herunterladen">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -213,6 +216,16 @@
     </aside>
   </main>
 
+  <dialog class="intro" id="reset-warning">
+    <form method="dialog">
+      <p>Die neue Rate gilt ab jetzt. Der bisherige Verlauf (Diagramme, Einpendeln) wird gelöscht.</p>
+      <p><label><input type="checkbox" id="reset-warning-off"> Nicht wieder warnen</label></p>
+      <div class="row">
+        <button value="cancel">Abbrechen</button>
+        <button value="ok" class="primary" autofocus>Verlauf löschen</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="intro" id="intro">
     <form method="dialog">
       <h2>Was haben der Schmetterlingseffekt und die Deutsche Bahn gemeinsam?</h2>

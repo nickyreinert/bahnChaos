@@ -10,6 +10,7 @@ import { lineChart, rangeChart, legend, SERIES_COLORS } from './charts.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
 const INTRO_KEY = 'bahnchaos.intro'; // gesetzt, sobald der Einstieg einmal geschlossen wurde
+const RESET_WARNING_KEY = 'bahnchaos.noResetWarning'; // gesetzt: vor dem Löschen des Verlaufs nicht mehr fragen
 const SHARE_DOMAIN = 'bahnchaos.nickyreinert.de'; // Verweis im heruntergeladenen Bild
 const SHOT_LIBRARY = 'assets/vendor/html2canvas/html2canvas.min.js'; // erst beim ersten Bild geladen (rund 200 kB)
 // Fahrplan je Linie: Fahrplandaten, Ausdünnung (Anteil der Fahrten) oder fester Takt (Minuten).
@@ -39,6 +40,40 @@ const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { minimumFractionDigits
 const pct = (x) => `${fmt(x * 100, 1)} %`;
 const speedLabel = (minPerS) => (minPerS < 60 ? `${fmt(minPerS)} min/s` : `${fmt(minPerS / 60, 1)} h/s`);
 const toggle = (list, item) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+// JSON ↔ base64url (Teil-Link).
+const toParam = (value) => btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)), (b) => String.fromCharCode(b)).join(''))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromParam = (text) => JSON.parse(new TextDecoder().decode(
+  Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+));
+// Konfiguration als Abweichung von einer anderen; Listen als { add, remove }, damit Links auch bei Szenarien
+// mit Tausenden stillgelegten Abschnitten kurz bleiben.
+function configDiff(from, to) {
+  const diff = {};
+  for (const [key, value] of Object.entries(to)) {
+    if (JSON.stringify(value) === JSON.stringify(from[key])) continue;
+    if (!Array.isArray(value)) {
+      diff[key] = value;
+      continue;
+    }
+    const before = new Set(from[key]);
+    const after = new Set(value);
+    diff[key] = { add: value.filter((x) => !before.has(x)), remove: from[key].filter((x) => !after.has(x)) };
+  }
+  return diff;
+}
+function applyConfigDiff(from, diff) {
+  const config = { ...from };
+  for (const [key, value] of Object.entries(diff)) {
+    if (!Array.isArray(from[key])) {
+      config[key] = value;
+      continue;
+    }
+    const removed = new Set(value.remove);
+    config[key] = [...from[key].filter((x) => !removed.has(x)), ...value.add];
+  }
+  return config;
+}
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -60,17 +95,45 @@ async function main() {
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
   };
   settings.config = { ...DEFAULT_CONFIG, ...settings.config };
+  // Teilbarer Zustand in der URL, Vorrang vor den gespeicherten Einstellungen: seed, rate, speed, base
+  // (vordefiniertes Szenario, dem die Konfiguration am nächsten ist), config (Abweichungen davon), manual
+  // (manuelle Störungen). Nicht enthalten: die Simulationszeit; ein geteilter Link beginnt Tag 1, 05:00.
+  const presetConfigs = new Map(); // id → vollständige Konfiguration, erst bei Bedarf berechnet
+  const presetConfig = (id) => {
+    if (!presetConfigs.has(id)) presetConfigs.set(id, resolveScenario(presets.find((p) => p.id === id), base));
+    return presetConfigs.get(id);
+  };
+  const query = new URLSearchParams(location.search);
+  for (const key of ['seed', 'rate', 'speed']) if (query.has(key)) settings[key] = Number(query.get(key));
+  if (query.has('base')) {
+    const diff = query.has('config') ? fromParam(query.get('config')) : {};
+    settings.config = applyConfigDiff(presetConfig(query.get('base')), diff);
+    settings.scenario = Object.keys(diff).length ? CUSTOM : query.get('base');
+  }
   let saved = JSON.parse(localStorage.getItem(SCENARIOS_KEY) ?? '[]'); // [{ id, name, config }]
   const save = () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     localStorage.setItem(SCENARIOS_KEY, JSON.stringify(saved));
+    writeUrl();
   };
+  function shareUrl() {
+    const closest = presets
+      .map((p) => ({ id: p.id, diff: configDiff(presetConfig(p.id), settings.config) }))
+      .reduce((a, b) => (JSON.stringify(b.diff).length < JSON.stringify(a.diff).length ? b : a));
+    const params = new URLSearchParams({ seed: settings.seed, rate: settings.rate, speed: settings.speed, base: closest.id });
+    if (Object.keys(closest.diff).length) params.set('config', toParam(closest.diff));
+    if (manualLog.length) params.set('manual', toParam(manualLog));
+    return `${location.origin}${location.pathname}?${params}`;
+  }
+  function writeUrl() {
+    history.replaceState(null, '', shareUrl());
+  }
 
   let built = applyConfig(base, settings.config);
   const view = createMap($('map'), { germany, network: built.network });
   // Manuell ausgelöste Störungen dieser Sitzung [{ t, type, target }]. Sie werden bei jedem Neuaufbau
   // (Zurückspulen, Netzänderung) zur selben Zeit wieder ausgelöst und gehen in den Vergleich ein.
-  let manualLog = [];
+  let manualLog = query.has('manual') ? fromParam(query.get('manual')) : [];
   let stops = new Set();
   let sim;
   let running = true;
@@ -503,9 +566,9 @@ async function main() {
 
   // --- Störungen ---
   // Rate als Verhältnis zu Fahrten und Strecke der aktuellen Konfiguration (Fahrten eines Tages, offene Abschnitte).
-  function showRate() {
-    $('rate-label').textContent = fmt(settings.rate, 1);
-    const perDay = settings.rate * 24;
+  function showRate(rate = settings.rate) {
+    $('rate-label').textContent = fmt(rate, 1);
+    const perDay = rate * 24;
     const km = built.network.edges.reduce((sum, e) => sum + (e.closed ? 0 : e.km), 0);
     $('rate-day').textContent = fmt(perDay);
     $('rate-trips').textContent = perDay ? fmt(built.trips.length / perDay) : '–';
@@ -514,7 +577,26 @@ async function main() {
   }
   $('rate').value = String(settings.rate);
   showRate();
-  $('rate').addEventListener('input', (e) => {
+  // Vor dem Löschen des Verlaufs fragen (abschaltbar). true: löschen.
+  function confirmReset() {
+    if (samples.length < 2 || localStorage.getItem(RESET_WARNING_KEY)) return Promise.resolve(true);
+    const dialog = $('reset-warning');
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise((resolve) => dialog.addEventListener('close', () => {
+      const ok = dialog.returnValue === 'ok';
+      if (ok && $('reset-warning-off').checked) localStorage.setItem(RESET_WARNING_KEY, '1');
+      resolve(ok);
+    }, { once: true }));
+  }
+  // Beim Ziehen nur anzeigen; erst beim Loslassen anwenden, weil das den Verlauf löscht.
+  $('rate').addEventListener('input', (e) => showRate(Number(e.target.value)));
+  $('rate').addEventListener('change', async (e) => {
+    if (!(await confirmReset())) {
+      e.target.value = String(settings.rate);
+      showRate();
+      return;
+    }
     settings.rate = Number(e.target.value);
     sim.randomIncidentsPerHour = settings.rate;
     invalidate(); // Zurückspulen rechnet den ganzen Tag mit der neuen Rate
@@ -534,6 +616,7 @@ async function main() {
   // verbraucht dann dieselben Zufallszahlen und bleibt deckungsgleich.
   function fire(type, target) {
     manualLog.push({ t: sim.t, type, target });
+    writeUrl();
     for (const t of frames.keys()) if (t > sim.t) frames.delete(t);
     samples = samples.filter((s) => s.t <= sim.t);
     const inc = sim.trigger(type, target);
@@ -553,6 +636,7 @@ async function main() {
   });
   $('btn-clear-manual').addEventListener('click', () => {
     manualLog = [];
+    writeUrl();
     invalidate();
     rebuild(sim.t);
   });
@@ -965,6 +1049,30 @@ async function main() {
     }
   });
 
+  // Link mit dem aktuellen Zustand (siehe shareUrl): Teilen-Menü des Geräts, sonst Zwischenablage.
+  $('btn-share').addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    const url = shareUrl();
+    if (navigator.share) {
+      await navigator.share({ title: document.title, url }).catch(() => {}); // abgebrochen: nichts zu tun
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      window.prompt('Link kopieren:', url);
+      return;
+    }
+    // Kurz ein Haken statt des Symbols (Text wäre auf schmalen Bildschirmen zu breit).
+    const icon = button.innerHTML;
+    button.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    button.title = 'Link kopiert';
+    setTimeout(() => {
+      button.innerHTML = icon;
+      button.title = 'Link teilen (Seed, Rate, Tempo, Netz, manuelle Störungen)';
+    }, 1500);
+  });
+
   // --- Einstieg beim ersten Aufruf ---
   if (!localStorage.getItem(INTRO_KEY)) {
     $('intro').addEventListener('close', () => localStorage.setItem(INTRO_KEY, '1'));
@@ -976,8 +1084,8 @@ async function main() {
   $('btn-restart').addEventListener('click', () => {
     settings.seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
     $('seed').value = String(settings.seed);
-    save();
     manualLog = [];
+    save();
     invalidate();
     rebuild(START);
   });
@@ -986,6 +1094,7 @@ async function main() {
   window.addEventListener('resize', topbarHeight);
   topbarHeight();
 
+  writeUrl();
   rebuild(START);
   requestAnimationFrame(frame);
 }
