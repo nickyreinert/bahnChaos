@@ -199,7 +199,7 @@ Weichenstörung Göttingen (Bahnhof gesperrt, 5 Abschnitte), 29–89 min je Seed
 
 Der eingleisige Betrieb wirkt stark nichtlinear: Bei 40 % weniger Fahrten sinkt die zugeschriebene Verspätung auf ein Drittel, weil weniger Gegenzüge um das eine Gleis konkurrieren. Bei der Weichenstörung sind die Werte mit und ohne Umleitung identisch (0 Umleitungen): Das Modell sucht Umwege nur zwischen zwei aufeinanderfolgenden Knoten einer Fahrt, und der gesperrte Bahnhof ist selbst ein Knoten, auch für Züge, die dort nur durchfahren. Real könnten durchfahrende Züge ihn je nach Netz umfahren.
 
-Erholungszeiten von Stunden nach einer Störung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang. Wendepuffer (`turnBuffer`) kappt diese Weitergabe auf Kosten zusätzlicher Fahrzeuge.
+Erholungszeiten von Stunden nach einer Störung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang. Wendepuffer (`turnBuffer`) unterbricht die Weitergabe an Wenden mit weniger Puffer, auf Kosten zusätzlicher Fahrzeuge (Wirkung nicht gemessen).
 
 ### Netz und Fahrplan aus den Daten
 
