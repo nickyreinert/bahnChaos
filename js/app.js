@@ -20,6 +20,7 @@ const SCRUB_RANGE = 8 * 60; // Zeitleiste in Pause: so viele Minuten vor und zur
 const FRAME_STEP = 5; // Abstand der aufgezeichneten Kartenbilder in Simulationsminuten
 const STATUS_INTERVAL_MS = 500; // Farben, Kennzahlen und Lagebild seltener als Zugpositionen aktualisieren
 const MAX_FRAME_S = 0.25; // verhindert Zeitsprünge nach inaktivem Tab
+const FRAME_BUDGET_MS = 50; // Rechenzeit je Bild; was darüber hinausgeht, entfällt (Tempo dann durch den Rechner begrenzt)
 const RECOVERED_SHOWN = 30; // erholte Störungen im Lagebild
 const CURRENT = 'current'; // Vergleich: aktuelle Konfiguration
 const CUSTOM = 'custom'; // Szenarioauswahl: von Hand verändert
@@ -33,6 +34,7 @@ async function loadJson(path) {
 const $ = (id) => document.getElementById(id);
 const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const pct = (x) => `${fmt(x * 100, 1)} %`;
+const speedLabel = (minPerS) => (minPerS < 60 ? `${fmt(minPerS)} min/s` : `${fmt(minPerS / 60, 1)} h/s`);
 const toggle = (list, item) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -83,6 +85,7 @@ async function main() {
   let preview = null; // während des Ziehens an der Zeitleiste gezeigtes Kartenbild
   let dragFrom = null; // Simulationszeit beim Beginn des Ziehens
   let carry = 0;
+  const pace = { wall: 0, sim: 0, speed: null }; // erreichtes Tempo in Simulationsminuten je Sekunde, je Sekunde gemessen
   let lastFrame = performance.now();
   let lastRefresh = 0;
 
@@ -101,6 +104,7 @@ async function main() {
     if (!same || same.type !== previous.type || same.start !== previous.start) selected = null;
     carry = 0;
     renderInfrastructure();
+    showRate();
     refresh();
   }
 
@@ -112,8 +116,9 @@ async function main() {
   }
 
   // Simulation bis to rechnen, dabei Messpunkte für den Verlauf und ab framesFrom Kartenbilder aufzeichnen.
-  function advance(to, framesFrom = -Infinity) {
-    while (sim.t < to) {
+  // deadline (performance.now()): spätestens dann aufhören, auch vor to.
+  function advance(to, framesFrom = -Infinity, deadline = Infinity) {
+    while (sim.t < to && performance.now() < deadline) {
       sim.step();
       if (sim.t % FRAME_STEP !== 0) continue;
       if (!samples.length || samples[samples.length - 1].t < sim.t) samples.push(sample());
@@ -155,6 +160,7 @@ async function main() {
 
   // Diagramme im Lagebild; neu gezeichnet nur bei neuen Messpunkten oder anderer Markierung und nicht unter dem Zeiger.
   const PUNCTUALITY_WINDOW = 60;
+  const PUNCTUALITY_DAY = DAY; // gleitender Tageswert: zeigt, ob sich die Lage über mehrere Tage einpendelt
   function renderHistory() {
     const box = $('history');
     const marker = preview ? preview.t : sim.t;
@@ -163,21 +169,30 @@ async function main() {
     historyKey = key;
     const x = samples.map((s) => s.t);
     const span = x.length ? x[x.length - 1] - x[0] : 0;
-    const step = span > 16 * 60 ? 360 : span > 8 * 60 ? 240 : 120;
+    const step = span > 3 * DAY ? DAY : span > 1.5 * DAY ? DAY / 2 : span > 16 * 60 ? 360 : span > 8 * 60 ? 240 : 120;
     const xTicks = [];
     for (let v = Math.ceil(START / step) * step; v <= (x[x.length - 1] ?? START); v += step) xTicks.push(v);
-    const common = { x, xTicks, xFormat: formatTime, marker };
-    const back = PUNCTUALITY_WINDOW / FRAME_STEP;
-    const punctuality = samples.map((s, i) => {
-      const from = samples[Math.max(0, i - back)];
+    const multiDay = (x[x.length - 1] ?? 0) >= DAY;
+    const xFormat = multiDay ? (t) => `T${Math.floor(t / DAY) + 1} ${formatTime(t)}` : formatTime;
+    const common = { x, xTicks, xFormat, marker };
+    // Anteil pünktlicher Ankünfte der letzten window Minuten (am Anfang: seit Beginn).
+    const punctualityOver = (window) => samples.map((s, i) => {
+      const from = samples[Math.max(0, i - window / FRAME_STEP)];
       const n = s.arrivals - from.arrivals;
       return n ? (s.punctual - from.punctual) / n : NaN;
     });
+    const punctuality = punctualityOver(PUNCTUALITY_WINDOW);
+    const punctualityDay = punctualityOver(PUNCTUALITY_DAY);
     const last = samples[samples.length - 1];
     const now = (v, f) => (v === undefined || !Number.isFinite(v) ? '' : ` · jetzt ${f(v)}`);
     lineChart($('chart-punctuality'), {
-      ...common, title: `Pünktlichkeit an Halten, letzte ${PUNCTUALITY_WINDOW} min${now(punctuality[punctuality.length - 1], pct)}`,
-      series: [{ name: 'Pünktlichkeit', color: SERIES_COLORS[0], values: punctuality }],
+      ...common,
+      title: `Pünktlichkeit an Halten${Number.isFinite(punctuality[punctuality.length - 1])
+        ? ` · jetzt ${pct(punctuality[punctuality.length - 1])} (60 min), ${pct(punctualityDay[punctualityDay.length - 1])} (24 h)` : ''}`,
+      series: [
+        { name: `letzte ${PUNCTUALITY_WINDOW} min`, color: SERIES_COLORS[0], values: punctuality },
+        { name: 'letzte 24 h', color: SERIES_COLORS[1], values: punctualityDay }
+      ],
       yFormat: (v) => `${fmt(v * 100)} %`, yMax: 1, zeroBase: false
     });
     lineChart($('chart-delay'), {
@@ -248,7 +263,9 @@ async function main() {
     const status = computeStatus(sim);
     const m = computeMetrics(sim, status);
     view.setStatus(inc ? computeIncidentStatus(sim, inc) : status, stops);
-    $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}`;
+    // Erreichtes Tempo anzeigen, wenn der Rechner das eingestellte nicht schafft.
+    const slow = running && pace.speed !== null && pace.speed < 0.9 * settings.speed;
+    $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}${slow ? ` · ${speedLabel(pace.speed)}` : ''}`;
     const timeline = $('timeline');
     // Zeitleiste relativ zur aktuellen Zeit, Mitte = jetzt; nur in Pause bedienbar.
     timeline.disabled = running;
@@ -285,6 +302,7 @@ async function main() {
     $('feed-summary').textContent =
       `${active.length} aktiv · ${recovering.length} wirken nach · ${recovered.length} erholt`;
     $('btn-deselect').hidden = selected === null;
+    if (!$('feed-list').open) return;
     const items = [...active.reverse(), ...recovering.reverse(), ...recovered.slice(-RECOVERED_SHOWN).reverse()];
     $('incident-list').replaceChildren(...items.map((inc) => {
       const li = el('li', inc.end > t ? 'active' : inc.recoveredAt === null ? 'recovering' : 'recovered');
@@ -311,7 +329,11 @@ async function main() {
     selected = id;
     refresh();
   }
-  $('btn-deselect').addEventListener('click', () => select(null));
+  $('btn-deselect').addEventListener('click', (e) => {
+    e.preventDefault(); // liegt in der Kopfzeile der Liste, soll sie nicht auf- oder zuklappen
+    select(null);
+  });
+  $('feed-list').addEventListener('toggle', renderFeed);
 
   function frame(now) {
     const elapsed = Math.min((now - lastFrame) / 1000, MAX_FRAME_S);
@@ -320,7 +342,16 @@ async function main() {
       carry += elapsed * settings.speed;
       const steps = Math.floor(carry / DT);
       carry -= steps * DT;
-      advance(sim.t + steps * DT);
+      const from = sim.t;
+      advance(sim.t + steps * DT, -Infinity, now + FRAME_BUDGET_MS);
+      if (sim.t < from + steps * DT) carry = 0;
+      pace.wall += elapsed;
+      pace.sim += sim.t - from;
+      if (pace.wall >= 1) {
+        pace.speed = pace.sim / pace.wall;
+        pace.wall = 0;
+        pace.sim = 0;
+      }
     }
     if (preview) {
       view.drawTrainFrame(preview.trains);
@@ -338,10 +369,12 @@ async function main() {
   $('speed').value = String(settings.speed);
   $('speed').addEventListener('change', (e) => {
     settings.speed = Number(e.target.value);
+    pace.speed = null;
     save();
   });
   $('btn-play').addEventListener('click', (e) => {
     running = !running;
+    pace.speed = null;
     e.target.textContent = running ? 'Pause' : 'Weiter';
     refresh();
   });
@@ -400,7 +433,15 @@ async function main() {
   showTab(settings.tab, false);
 
   // --- Störungen ---
-  const showRate = () => { $('rate-label').textContent = fmt(settings.rate, 1); };
+  // Rate als Verhältnis zu Fahrten und Strecke der aktuellen Konfiguration (Fahrten eines Tages, offene Abschnitte).
+  function showRate() {
+    $('rate-label').textContent = fmt(settings.rate, 1);
+    const perDay = settings.rate * 24;
+    const km = built.network.edges.reduce((sum, e) => sum + (e.closed ? 0 : e.km), 0);
+    $('rate-ratio').textContent = perDay
+      ? `≈ ${fmt(perDay)} Störungen am Tag: eine je ${fmt(built.trips.length / perDay)} Zugfahrten und je ${fmt(km / perDay)} km Strecke. Aus Jahreszahlen der DB abgeleitet: rund ${fmt(DEFAULT_RATE)} pro Stunde (README).`
+      : 'Keine Zufallsstörungen.';
+  }
   $('rate').value = String(settings.rate);
   showRate();
   $('rate').addEventListener('input', (e) => {

@@ -243,6 +243,7 @@ input[type="range"] { accent-color: var(--accent); }
 
 .feed-head {
   display: flex;
+  gap: 0.5rem;
   justify-content: space-between;
   align-items: center;
   font-size: 0.75rem;
@@ -251,6 +252,11 @@ input[type="range"] { accent-color: var(--accent); }
 }
 
 .feed-head button { font-size: 0.75rem; padding: 0.15rem 0.5rem; }
+/* Störungsliste eingeklappt; Flex-Summary verliert das Dreieck des Browsers, daher eigenes. */
+summary.feed-head { list-style: none; }
+summary.feed-head::-webkit-details-marker { display: none; }
+summary.feed-head > span:first-child::before { content: '▸ '; }
+.feed-list[open] summary.feed-head > span:first-child::before { content: '▾ '; }
 
 /* Störungsliste: aktiv (rot), wirkt nach (orange), erholt (grau). */
 .incidents {

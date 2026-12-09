@@ -24,6 +24,7 @@
           <option value="15">15 min/s</option>
           <option value="60">1 h/s</option>
           <option value="240">4 h/s</option>
+          <option value="1440">24 h/s</option>
         </select>
       </div>
       <input id="timeline" type="range" step="1" value="0" title="In Pause: bis zu 8 Stunden zurück- oder vorspulen (Mitte = jetzt)">
@@ -62,8 +63,9 @@
           </div>
           <p class="hint">Oder direkt in die Karte klicken: Zug, Bahnhof, Strecke oder Ort wählen und dort eine Störung auslösen.</p>
           <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
-            <input id="rate" type="range" min="0" max="10" step="0.5">
+            <input id="rate" type="range" min="0" max="50" step="0.5">
           </label>
+          <p class="hint" id="rate-ratio"></p>
           <div class="row">
             <span class="hint grow" id="manual-count"></span>
             <button id="btn-clear-manual" type="button">Manuelle löschen</button>
@@ -168,17 +170,19 @@
           <div title="Zeit vom Ende einer Störung, bis kein Zug mehr ≥ 2 min Verspätung aus ihr trägt. Nur Störungen mit betroffenen Zügen; nicht erholte mit bisheriger Dauer."><span>Ø Erholung</span><b id="m-recovery">–</b></div>
         </div>
         <details class="history" id="history" open>
-          <summary>Verlauf seit 05:00</summary>
+          <summary>Verlauf seit Tag 1, 05:00</summary>
           <div class="chart-box" id="chart-punctuality"></div>
           <div class="chart-box" id="chart-delay"></div>
           <div class="chart-box" id="chart-incidents"></div>
           <div class="chart-box" id="chart-network"></div>
         </details>
-        <div class="feed-head">
-          <span id="feed-summary"></span>
-          <button id="btn-deselect" type="button" hidden>Auswahl aufheben</button>
-        </div>
-        <ul class="incidents" id="incident-list"></ul>
+        <details class="feed-list" id="feed-list">
+          <summary class="feed-head">
+            <span>Störungen: <span id="feed-summary"></span></span>
+            <button id="btn-deselect" type="button" hidden>Auswahl aufheben</button>
+          </summary>
+          <ul class="incidents" id="incident-list"></ul>
+        </details>
       </section>
     </aside>
   </main>
