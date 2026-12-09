@@ -142,36 +142,35 @@ Einschränkungen:
 
 ### Beobachtungen
 
-Alle Werte: `runScenario`, Seeds 1–10, 05:00–24:00, Mittelwert (min–max). Sie beschreiben das Modell, nicht die Realität.
+Alle Werte: Seeds 1–10, 05:00–24:00, Mittelwert (min–max), Stand Fahrplandaten 16.12.2026. Sie beschreiben das Modell, nicht die Realität. Alle Werte enthalten die Konflikte ohne Störung (siehe oben: im Referenznetz rund 20.000 min Folgeverspätung pro Tag ohne jede Störung).
 
-**A: Szenarien mit 2 Zufallsstörungen pro Stunde**
+**A: Szenarien mit 2 Zufallsstörungen pro Stunde** (`runScenario`)
 
 | Szenario | Fahrten | Pünktlichkeit an Halten | Anteil Folgeverspätung | verpasste Anschlüsse | Umleitungen | Ø Erholung (min, Untergrenze) |
 | --- | --- | --- | --- | --- | --- | --- |
-| heute | 2136 | 88,2 % (74,0–97,1) | 55 % (36–64) | 8,6 % (1,9–18,1) | 4,3 (1–12) | 184 (113–280) |
-| minus20 | 1658 | 90,8 % (80,1–98,2) | 39 % (23–48) | 7,3 % (1,5–15,3) | 3,0 (0–8) | 137 (65–232) |
-| minus40 | 1302 | 91,5 % (82,5–97,8) | 27 % (20–39) | 6,5 % (1,8–12,8) | 2,6 (0–7) | 137 (78–237) |
-| minus60 | 836 | 91,6 % (81,4–98,6) | 17 % (6–36) | 6,2 % (0,6–13,7) | 1,6 (0–7) | 126 (78–210) |
-| achsen | 1082 | 87,2 % (71,1–97,0) | 50 % (27–62) | 8,8 % (1,5–20,4) | 1,3 (0–8) | 201 (123–374) |
-| maximal | 424 | 90,6 % (78,0–97,9) | 14 % (6–36) | 6,0 % (1,3–15,6) | 0,3 (0–3) | 129 (73–240) |
+| heute | 7408 | 97,6 % (93,3–99,4) | 80,0 % (62,9–96,3) | 2,2 % (0,4–7,4) | 24,5 (1–90) | 75 (43–126) |
+| minus20 | 5746 | 98,1 % (94,8–99,6) | 76,3 % (54,5–95,4) | 1,9 % (0,3–5,8) | 18,6 (1–62) | 63 (43–101) |
+| minus40 | 4584 | 98,3 % (95,2–99,6) | 72,2 % (45,5–93,5) | 1,8 % (0,3–5,9) | 16,9 (1–62) | 58 (39–94) |
+| minus60 | 3365 | 98,4 % (95,7–99,7) | 67,7 % (35,8–95,3) | 1,6 % (0,2–5,3) | 12,4 (0–47) | 51 (31–80) |
+| achsen | 7118 | 97,6 % (91,9–99,6) | 80,0 % (59,8–98,0) | 2,2 % (0,3–8,2) | 6,6 (0–21) | 90 (40–195) |
+| maximal | 3319 | 97,6 % (92,7–99,5) | 67,3 % (32,3–96,9) | 1,8 % (0,2–6,5) | 3,8 (0–11) | 59 (18–107) |
 
-Die Streuung zwischen Seeds ist bei der Pünktlichkeit größer als der Unterschied zwischen den Szenarien. Deutlich und gleichgerichtet ist nur der Anteil der Folgeverspätung: Er sinkt mit der Zahl der Fahrten. „achsen“ liegt trotz halbierter Fahrtenzahl nahe bei „heute“ und hat die längste Erholung. Ursachen sind nicht einzeln gemessen; naheliegend, aber nicht geprüft: Auf den verbliebenen ICE-Abschnitten fährt weiterhin der dichteste Verkehr, während die Ausweichwege fehlen (Umleitungen 1,3 statt 4,3).
+Die Streuung zwischen Seeds ist bei allen Kennzahlen größer als der Unterschied zwischen den Szenarien. Gleichgerichtet über die Mittelwerte ist nur der Anteil der Folgeverspätung: Er sinkt mit der Zahl der Fahrten. „achsen“ zählt mehr Fahrten als „minus20“, weil an aufgelassenen Abschnitten geteilte RE-Fahrten als mehrere Fahrten zählen; es hat die längste Erholung und deutlich weniger Umleitungen (6,6 statt 24,5). Ursache nicht einzeln gemessen.
 
-**B: Eine einzelne Störung, ohne Zufallsstörungen.** Notarzteinsatz Hannover – Göttingen um 08:00 (Sperrung 30–120 min, Dauer je Seed verschieden), mit und ohne Umleitung:
+**B: Eine einzelne Störung, ohne Zufallsstörungen** (Notarzteinsatz Hannover Hbf – Göttingen, Abschnitt `HG|HH` um 08:00, Sperrung 41–118 min je Seed). Gezählt ist nur, was der Störung selbst zugeschrieben wird:
 
-| Szenario | Umleitung | Pünktlichkeit | Folgeverspätung (min) | verpasste Anschlüsse | Umleitungen | Erholung (min) |
+| Szenario | Umleitung | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Umleitungen | Erholung (min) |
 | --- | --- | --- | --- | --- | --- | --- |
-| heute | ja | 99,9 % | 35 (29–50) | 7 (7–9) | 3,2 (2–4) | 180 (140–224) |
-| heute | nein | 99,1 % | 457 (173–782) | 94 (43–143) | 0 | 687 (470–755) |
-| minus40 | ja | 99,8 % | 25 (21–32) | 7 (7–9) | 3,2 (2–4) | 291 (252–329) |
-| minus40 | nein | 98,7 % | 327 (118–529) | 59 (30–81) | 0 | 666 (470–752) |
-| achsen | ja | 99,0 % | 197 (121–328) | 35 (24–48) | 1,7 (0–3) | 357 (193–578) |
-| achsen | nein | 98,6 % | 386 (121–745) | 54 (24–86) | 0 | 687 (470–755) |
+| heute | ja | 19 (7–25) | 150 (73–210) | 12 (3–18) | 4,2 (0–7) | 220 (99–262) |
+| heute | nein | 60 (7–121) | 530 (73–1163) | 50 (3–103) | 0 | 228 (99–280) |
+| minus40 | ja | 14 (7–18) | 129 (73–193) | 11 (3–14) | 2,8 (0–4) | 220 (99–262) |
+| minus40 | nein | 30 (7–46) | 331 (73–610) | 25 (3–40) | 0 | 220 (99–262) |
+| achsen | ja | 25 (5–45) | 253 (67–400) | 16 (1–30) | 2,0 (0–6) | 220 (99–262) |
+| achsen | nein | 47 (5–96) | 490 (67–1080) | 36 (1–73) | 0 | 228 (99–279) |
 
-Hier wirkt die Ausweichmöglichkeit stärker als die Netzdichte: Mit Umleitung über Hildesheim bleibt die Folgeverspätung im Referenznetz bei einem Zehntel. Im Szenario „achsen“ hilft die Umleitung deutlich weniger.
+Die Umleitung wirkt stärker als die Netzdichte: Ohne sie steigt die zugeschriebene Verspätung im Referenznetz auf das 3,5-Fache. In mindestens einem Seed wird auch mit Umleitung nicht umgeleitet (Umleitungen min 0); dort sind die Werte mit und ohne Umleitung gleich.
 
-Erholungszeiten von mehreren Stunden nach einer Sperrung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug, das 80 min Verspätung hat, gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben (bei einer Weichenstörung in Hannover um 08:00, Seed 1: letzter Zug mit ≥ 2 min daraus gegen 22 Uhr). Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang; brauchbar ist nur der Vergleich zwischen Szenarien.
-
+Die Erholungszeit ist in allen Varianten nahezu gleich. Sie wird nicht vom Netz bestimmt, sondern vom letzten Zug, der noch ≥ 2 min aus der Störung trägt, vermutlich in allen Varianten derselbe Fahrzeugumlauf (nicht einzeln geprüft). Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang.
 
 ### Netz und Fahrplan aus den Daten
 
