@@ -170,29 +170,36 @@ Alle Werte: Seeds 1–10, 05:00–24:00, Mittelwert (min–max), Stand Fahrpland
 
 | Szenario | Fahrten | Pünktlichkeit an Halten | Anteil Folgeverspätung | verpasste Anschlüsse | Umleitungen | Ø Erholung (min, Untergrenze) |
 | --- | --- | --- | --- | --- | --- | --- |
-| heute | 7408 | 97,6 % (93,3–99,4) | 80,0 % (62,9–96,3) | 2,2 % (0,4–7,4) | 24,5 (1–90) | 75 (43–126) |
-| minus20 | 5746 | 98,1 % (94,8–99,6) | 76,3 % (54,5–95,4) | 1,9 % (0,3–5,8) | 18,6 (1–62) | 63 (43–101) |
-| minus40 | 4584 | 98,3 % (95,2–99,6) | 72,2 % (45,5–93,5) | 1,8 % (0,3–5,9) | 16,9 (1–62) | 58 (39–94) |
-| minus60 | 3365 | 98,4 % (95,7–99,7) | 67,7 % (35,8–95,3) | 1,6 % (0,2–5,3) | 12,4 (0–47) | 51 (31–80) |
-| achsen | 7118 | 97,6 % (91,9–99,6) | 80,0 % (59,8–98,0) | 2,2 % (0,3–8,2) | 6,6 (0–21) | 90 (40–195) |
-| maximal | 3319 | 97,6 % (92,7–99,5) | 67,3 % (32,3–96,9) | 1,8 % (0,2–6,5) | 3,8 (0–11) | 59 (18–107) |
+| heute | 7408 | 98,4 % (97,7–99,3) | 82,6 % (72,9–93,2) | 1,5 % (0,5–2,7) | 5,1 (0–14) | 73 (43–109) |
+| minus20 | 5746 | 98,7 % (98,0–99,5) | 79,2 % (69,0–90,8) | 1,3 % (0,4–2,2) | 3,5 (0–10) | 65 (38–108) |
+| minus40 | 4584 | 98,7 % (98,2–99,5) | 75,4 % (62,9–90,5) | 1,2 % (0,3–2,2) | 3,3 (0–10) | 57 (29–90) |
+| minus60 | 3365 | 98,9 % (98,2–99,6) | 70,5 % (54,0–87,1) | 1,2 % (0,4–2,2) | 2,3 (0–9) | 49 (28–84) |
+| achsen | 7118 | 98,5 % (97,6–99,5) | 83,2 % (71,5–93,0) | 1,4 % (0,3–3,3) | 1,8 (0–8) | 71 (41–109) |
+| maximal | 3319 | 98,3 % (96,8–99,3) | 71,5 % (52,2–87,5) | 1,1 % (0,2–2,9) | 1,1 (0–4) | 49 (27–76) |
 
-Die Streuung zwischen Seeds ist bei allen Kennzahlen größer als der Unterschied zwischen den Szenarien. Gleichgerichtet über die Mittelwerte ist nur der Anteil der Folgeverspätung: Er sinkt mit der Zahl der Fahrten. „achsen“ zählt mehr Fahrten als „minus20“, weil an aufgelassenen Abschnitten geteilte RE-Fahrten als mehrere Fahrten zählen; es hat die längste Erholung und deutlich weniger Umleitungen (6,6 statt 24,5). Ursache nicht einzeln gemessen.
+Die Streuung zwischen Seeds ist bei allen Kennzahlen größer als der Unterschied zwischen den Szenarien. Über die Mittelwerte sinkt die Erholungszeit mit der Zahl der Fahrten, der Anteil der Folgeverspätung grob ebenfalls. „achsen“ zählt mehr Fahrten als „minus20“, weil an aufgelassenen Abschnitten geteilte RE-Fahrten als mehrere Fahrten zählen. Umleitungen sind selten, weil nur noch Unwetter (teilweise), Stellwerksausfall, Weichenstörung und Notarzteinsatz auf überwiegend eingleisigen Abschnitten sperren, und um einen gesperrten Bahnhof kann das Modell nicht umleiten (siehe B).
 
-**B: Eine einzelne Störung, ohne Zufallsstörungen** (Notarzteinsatz Hannover Hbf – Göttingen, Abschnitt `HG|HH` um 08:00, Sperrung 41–118 min je Seed). Gezählt ist nur, was der Störung selbst zugeschrieben wird:
+**B: Eine einzelne Störung um 08:00, ohne Zufallsstörungen.** Gezählt ist nur, was der Störung selbst zugeschrieben wird.
 
-| Szenario | Umleitung | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Umleitungen | Erholung (min) |
-| --- | --- | --- | --- | --- | --- | --- |
-| heute | ja | 19 (7–25) | 150 (73–210) | 12 (3–18) | 4,2 (0–7) | 220 (99–262) |
-| heute | nein | 60 (7–121) | 530 (73–1163) | 50 (3–103) | 0 | 228 (99–280) |
-| minus40 | ja | 14 (7–18) | 129 (73–193) | 11 (3–14) | 2,8 (0–4) | 220 (99–262) |
-| minus40 | nein | 30 (7–46) | 331 (73–610) | 25 (3–40) | 0 | 220 (99–262) |
-| achsen | ja | 25 (5–45) | 253 (67–400) | 16 (1–30) | 2,0 (0–6) | 220 (99–262) |
-| achsen | nein | 47 (5–96) | 490 (67–1080) | 36 (1–73) | 0 | 228 (99–279) |
+Notarzteinsatz Hannover Hbf – Göttingen (Abschnitt `HG|HH`, zweigleisig, also eingleisiger Betrieb), 41–118 min je Seed:
 
-Die Umleitung wirkt stärker als die Netzdichte: Ohne sie steigt die zugeschriebene Verspätung im Referenznetz auf das 3,5-Fache. In mindestens einem Seed wird auch mit Umleitung nicht umgeleitet (Umleitungen min 0); dort sind die Werte mit und ohne Umleitung gleich.
+| Szenario | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Erholung (min) |
+| --- | --- | --- | --- | --- |
+| heute | 20 (1–48) | 191 (5–472) | 16 (0–39) | 114 (0–220) |
+| minus40 | 5 (1–8) | 61 (5–94) | 2 (0–4) | 64 (0–110) |
+| achsen | 16 (1–37) | 179 (5–439) | 12 (0–27) | 114 (0–220) |
 
-Die Erholungszeit ist in allen Varianten nahezu gleich. Sie wird nicht vom Netz bestimmt, sondern vom letzten Zug, der noch ≥ 2 min aus der Störung trägt, vermutlich in allen Varianten derselbe Fahrzeugumlauf (nicht einzeln geprüft). Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang.
+Weichenstörung Göttingen (Bahnhof gesperrt, 5 Abschnitte), 29–89 min je Seed:
+
+| Szenario | betroffene Züge | zugeschriebene Verspätung (min) | verpasste Anschlüsse | Erholung (min) |
+| --- | --- | --- | --- | --- |
+| heute | 73 (16–124) | 745 (158–1441) | 66 (9–124) | 193 (105–269) |
+| minus40 | 29 (8–47) | 415 (97–786) | 23 (4–45) | 184 (105–262) |
+| achsen | 47 (11–77) | 475 (111–877) | 37 (6–67) | 192 (105–269) |
+
+Der eingleisige Betrieb wirkt stark nichtlinear: Bei 40 % weniger Fahrten sinkt die zugeschriebene Verspätung auf ein Drittel, weil weniger Gegenzüge um das eine Gleis konkurrieren. Bei der Weichenstörung sind die Werte mit und ohne Umleitung identisch (0 Umleitungen): Das Modell sucht Umwege nur zwischen zwei aufeinanderfolgenden Knoten einer Fahrt, und der gesperrte Bahnhof ist selbst ein Knoten, auch für Züge, die dort nur durchfahren. Real könnten durchfahrende Züge ihn je nach Netz umfahren.
+
+Erholungszeiten von Stunden nach einer Störung von höchstens zwei Stunden entstehen aus den Fahrzeugumläufen: Ein Fahrzeug mit Verspätung gibt sie über jede Wende weiter, bis die Wendezeitreserven sie aufgezehrt haben. Das Modell kennt keine Dispositionsmaßnahmen (Ersatzfahrzeug, vorzeitiges Wenden, Teilausfall), mit denen der reale Betrieb Umläufe wieder in den Plan bringt. Absolute Erholungszeiten sind deshalb zu lang. Wendepuffer (`turnBuffer`) kappt diese Weitergabe auf Kosten zusätzlicher Fahrzeuge.
 
 ### Netz und Fahrplan aus den Daten
 
