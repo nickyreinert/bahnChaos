@@ -1,6 +1,6 @@
 // Verdrahtung: Daten laden, Simulation takten, Oberfläche aktualisieren.
 import { Simulation, DT, liveDelay } from './simulation.js';
-import { INCIDENT_TYPES } from './incidents.js';
+import { INCIDENT_TYPES, DEFAULT_RATE } from './incidents.js';
 import { computeStatus, computeIncidentStatus, computeMetrics } from './metrics.js';
 import { formatTime, DAY } from './trains.js';
 import { createMap } from './map.js';
@@ -51,7 +51,7 @@ async function main() {
   $('data-source').textContent = `Fahrplan: ${timetable.source}, Stichtag ${new Date(timetable.date).toLocaleDateString('de-DE')}. Strecken: DB Netz AG, Geo-Streckennetz 2019.`;
 
   const settings = {
-    speed: 5, rate: 2, seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
+    speed: 5, rate: DEFAULT_RATE, seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
   };
   settings.config = { ...DEFAULT_CONFIG, ...settings.config };
@@ -487,7 +487,7 @@ async function main() {
     if (station !== null) {
       const name = network.stationById.get(station).name;
       box.append(el('b', '', name));
-      add(['station'], { station }, `(Bahnhof ${name} gesperrt)`);
+      add(['station'], { station }, `(ein Abschnitt an ${name} gesperrt)`);
       add(['edge'], { station }, `(alle Strecken an ${name})`);
       add(['area'], { station }, (def) => `(${def.radiusKm} km um ${name})`);
     } else if (edge !== null) {

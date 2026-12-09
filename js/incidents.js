@@ -5,7 +5,8 @@ import { haversineKm } from './network.js';
 // Median = Wurzel aus min · max). weight: relative Häufigkeit bei Zufallsereignissen.
 // Dauern von Notarzteinsatz, Baum / Oberleitungsschaden, Unwetter und Stellwerksausfall nach Presse- und
 // Behördenangaben (Quellen im README), alle übrigen Werte sind Modellannahmen.
-// target: edge = ein Abschnitt (am Bahnhof: alle angrenzenden), station = alle Abschnitte am Bahnhof (Bahnhof gesperrt),
+// target: edge = ein Abschnitt (am Bahnhof: alle angrenzenden), station = ein zufälliger Abschnitt am Bahnhof (Fahrweg über die
+// gestörte Weiche; der Bahnhof bleibt für die übrigen Richtungen offen),
 // area = alle Abschnitte im Radius radiusKm, davon blockShare gesperrt, train = ein Zug.
 // singleTrack: ein Gleis gesperrt, der Abschnitt wird auf ganzer Länge eingleisig befahren; ist er schon
 // überwiegend eingleisig (SINGLE_TRACK_BLOCK_SHARE), ist er ganz gesperrt.
@@ -13,15 +14,22 @@ import { haversineKm } from './network.js';
 // (Räumung umgestürzter Bäume, Reparatur der Oberleitung).
 export const INCIDENT_TYPES = {
   signal: { label: 'Signalstörung', target: 'edge', weight: 3, duration: [30, 120], effect: { headwayFactor: 4, speedFactor: 0.6 } },
-  switch: { label: 'Weichenstörung', target: 'station', weight: 3, duration: [20, 90], effect: { blocked: true } },
+  switch: { label: 'Weichenstörung', target: 'station', weight: 6, duration: [20, 90], effect: { blocked: true } },
   works: { label: 'Baustelle', target: 'edge', weight: 1, duration: [120, 480], effect: { speedFactor: 0.5 } },
-  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 2, duration: [45, 180], effect: { singleTrack: true } },
+  medical: { label: 'Notarzteinsatz', target: 'edge', weight: 0.7, duration: [45, 180], effect: { singleTrack: true } },
   tree: { label: 'Baum / Oberleitungsschaden', target: 'edge', weight: 0.5, duration: [120, 1440], effect: { blocked: true } },
   storm: { label: 'Unwetter', target: 'area', weight: 0.5, duration: [60, 480], radiusKm: 80, blockShare: 0.3, aftermath: 'tree', effect: { speedFactor: 0.5 } },
   interlocking: { label: 'Stellwerksausfall', target: 'area', weight: 0.5, duration: [90, 720], radiusKm: 15, blockShare: 1, effect: { blocked: true } },
   cancel: { label: 'Zugausfall', target: 'train', weight: 2 },
   late: { label: 'Verspäteter Zug', target: 'train', weight: 4, duration: [10, 30] }
 };
+
+// Voreinstellung der Zufallsstörungen pro Stunde im ganzen Netz. Belegte Jahreszahlen für das DB-Netz (33.389 km):
+// 34.000 Weichen-, 17.300 Signalstörungen (2022), 4.000 Sperrungen wegen Personen im Gleis (2022), 3.629
+// Vegetationsstörungen (2017). Auf das Modellnetz (21.591 km) umgerechnet 4,35 pro Stunde für Weiche, Signal,
+// Notarzteinsatz und Baum; diese haben zusammen Gewicht 10,2 von 18,2. Hochgerechnet 7,8, gerundet auf die
+// Schrittweite des Reglers. Quellen und Vorbehalte im README.
+export const DEFAULT_RATE = 8;
 
 export const SINGLE_TRACK_BLOCK_SHARE = 0.5;
 
@@ -76,10 +84,11 @@ export function createIncident(sim, typeKey, target = {}, rng = sim.rng) {
   const station = target.station ? network.stationById.get(target.station) : null;
   if ((def.target === 'edge' && station) || def.target === 'station') {
     const s = station ?? pick(rng, network.stations);
-    for (const edge of network.edges) {
-      if (edge.a === s.id || edge.b === s.id) incident.edges.push({ edge: edge.index, effect: edgeEffect(edge, def.effect) });
-    }
-    incident.place = s.name;
+    const at = network.edges.filter((edge) => edge.a === s.id || edge.b === s.id);
+    const edges = def.target === 'station' ? [pick(rng, at)] : at;
+    for (const edge of edges) incident.edges.push({ edge: edge.index, effect: edgeEffect(edge, def.effect) });
+    const other = (edge) => network.stationById.get(edge.a === s.id ? edge.b : edge.a).name;
+    incident.place = def.target === 'station' ? `${s.name} Richtung ${other(edges[0])}` : s.name;
     incident.station = s.id;
   } else if (def.target === 'edge') {
     const edge = network.edges[target.edge ?? Math.floor(rng() * network.edges.length)];

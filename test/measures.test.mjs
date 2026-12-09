@@ -97,16 +97,18 @@ test('Notarzteinsatz auf überwiegend eingleisigem Abschnitt sperrt ihn', () => 
   assert.deepEqual(createIncident(sim, 'medical', { edge: 0 }).edges[0].effect, { blocked: true });
 });
 
-test('Weichenstörung sperrt den Bahnhof, Stellwerksausfall alle Abschnitte im Bereich', () => {
+// Zufallsquelle mit vorgegebener Zahlenfolge.
+const scripted = (values) => () => values.shift();
+
+test('Weichenstörung sperrt einen Abschnitt am Bahnhof, Stellwerksausfall alle Abschnitte im Bereich', () => {
   const sim = new Simulation({ network, trips: [] });
-  const sw = createIncident(sim, 'switch', { station: 'B' });
-  assert.deepEqual(sw.edges.map((e) => [e.edge, e.effect.blocked]), [[0, true], [1, true]]);
+  // Bahnhof B: Abschnitte A – B (0) und B – C (1); zweite Zufallszahl wählt den Abschnitt.
+  const sw = createIncident(sim, 'switch', { station: 'B' }, scripted([0.5, 0.6]));
+  assert.deepEqual(sw.edges, [{ edge: 1, effect: { blocked: true } }]);
+  assert.equal(sw.place, 'B Richtung C');
   const il = createIncident(sim, 'interlocking', { station: 'A' });
   assert.deepEqual(il.edges.map((e) => [e.edge, e.effect.blocked]), [[0, true], [2, true]]);
 });
-
-// Zufallsquelle mit vorgegebener Zahlenfolge.
-const scripted = (values) => () => values.shift();
 
 test('Dauer log-gleichverteilt zwischen min und max, Median = Wurzel aus min · max', () => {
   for (const [key, def] of Object.entries(INCIDENT_TYPES)) {
@@ -114,7 +116,7 @@ test('Dauer log-gleichverteilt zwischen min und max, Median = Wurzel aus min · 
     const [min, max] = def.duration;
     for (const [u, expected] of [[0, min], [0.5, Math.sqrt(min * max)], [1, max]]) {
       const sim = new Simulation({ network, trips: [] });
-      const inc = createIncident(sim, key, { edge: 0, station: key === 'switch' ? 'A' : undefined }, scripted([u]));
+      const inc = createIncident(sim, key, { edge: 0, station: key === 'switch' ? 'A' : undefined }, scripted([u, 0]));
       assert.ok(Math.abs(inc.end - inc.start - expected) < 1e-9, `${key} u=${u}: ${inc.end - inc.start}`);
     }
   }

@@ -17,6 +17,8 @@ const PICK_RADIUS_PX = 15;
 const POPUP_MIN_HEIGHT = 220; // darunter Leiste statt Popup
 const POPUP_MAX_HEIGHT = 420;
 const POPUP_CHROME_PX = 60; // Rand und Spitze des Popups
+const POPUP_WIDTH = 300;
+const POPUP_HALF_SPAN_PX = POPUP_WIDTH / 2 + 20; // halbe Breite mit Rand und Abstand zum Kartenrand
 // Markergröße nach DB-Bahnhofskategorie (ohne Kategorie bzw. ab 4: 2 px) bei Zoomstufe 6; je zwei Zoomstufen
 // Faktor 2, begrenzt auf STATION_SCALE. Auf kleinen Bildschirmen (geringer Zoom) überdecken sich die Marker sonst.
 const STATION_RADIUS = { 1: 5, 2: 4, 3: 3 };
@@ -141,14 +143,16 @@ export function createMap(element, { germany, network }) {
       network = next;
     },
 
-    // content: HTML-Text oder DOM-Element. Popups öffnen nach oben, und die Karte lässt sich wegen der Begrenzung
-    // auf Deutschland nicht beliebig verschieben. Reicht der Platz über dem Punkt nicht (kleine Bildschirme,
-    // Klick nahe am oberen Rand), erscheint der Inhalt stattdessen als Leiste am unteren Kartenrand.
+    // content: HTML-Text oder DOM-Element. Popups öffnen zentriert nach oben, und die Karte lässt sich wegen der
+    // Begrenzung auf Deutschland nicht beliebig verschieben. Reicht der Platz über oder neben dem Punkt nicht (kleine
+    // Bildschirme, Klick nahe am Rand), erscheint der Inhalt stattdessen als Leiste am unteren Kartenrand.
     popup(latlng, content) {
-      const space = map.latLngToContainerPoint(latlng).y - POPUP_CHROME_PX;
-      if (space >= POPUP_MIN_HEIGHT) {
+      const point = map.latLngToContainerPoint(latlng);
+      const space = point.y - POPUP_CHROME_PX;
+      const fitsX = point.x >= POPUP_HALF_SPAN_PX && map.getSize().x - point.x >= POPUP_HALF_SPAN_PX;
+      if (space >= POPUP_MIN_HEIGHT && fitsX) {
         sheet.hidden = true;
-        L.popup({ className: 'train-popup', maxWidth: 300, maxHeight: Math.min(POPUP_MAX_HEIGHT, space) })
+        L.popup({ className: 'train-popup', maxWidth: POPUP_WIDTH, maxHeight: Math.min(POPUP_MAX_HEIGHT, space) })
           .setLatLng(latlng).setContent(content).openOn(map);
         return;
       }
