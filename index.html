@@ -68,7 +68,12 @@
           <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
             <input id="rate" type="range" min="0" max="50" step="0.5">
           </label>
-          <p class="hint" id="rate-ratio"></p>
+          <div class="stats pair" title="Umrechnung der eingestellten Rate auf das Netz des Szenarios">
+            <div><span>Störungen am Tag</span><b id="rate-day">–</b></div>
+            <div title="Planmäßige Zugfahrten am Tag je Störung"><span>Fahrten je Störung</span><b id="rate-trips">–</b></div>
+            <div title="Befahrene Streckenkilometer je Störung am Tag"><span>km je Störung</span><b id="rate-km">–</b></div>
+            <div title="Aus Jahreszahlen der DB abgeleitet, siehe README"><span>DB-Mittel</span><b id="rate-db"></b></div>
+          </div>
           <div class="row">
             <span class="hint grow" id="manual-count"></span>
             <button id="btn-clear-manual" type="button">Manuelle löschen</button>
@@ -171,18 +176,27 @@
           <div title="Anteil der Verspätungsminuten, die durch andere Züge entstanden"><span>Folgeanteil</span><b id="m-share">–</b></div>
           <div title="Verspätungsminuten aus Störungen / durch andere Züge"><span>Primär / Folge min</span><b id="m-lost">–</b></div>
           <div title="Zeit vom Ende einer Störung, bis kein Zug mehr ≥ 2 min Verspätung aus ihr trägt. Nur Störungen mit betroffenen Zügen; nicht erholte mit bisheriger Dauer."><span>Ø Erholung</span><b id="m-recovery">–</b></div>
+          <div class="wide" title="Pünktlichkeit je Tag (05:00 bis 05:00) ab Tag 2: Mittel und Spanne. Tag 1 beginnt mit leerem Netz und zählt nicht. Nur vollständig aufgezeichnete Tage; die Aufzeichnung beginnt neu bei Änderung von Rate, Seed, Netz oder manuellen Störungen."><span>Einpendeln: Pünktlichkeit je Tag ab Tag 2</span><b id="m-settled">–</b></div>
         </div>
         <details class="history" id="history" open>
           <summary>Verlauf <span id="history-since"></span></summary>
-          <label class="chart-step">Auflösung
-            <select id="chart-step">
-              <option value="auto">automatisch</option>
-              <option value="5">5 min</option>
-              <option value="15">15 min</option>
-              <option value="30">30 min</option>
-              <option value="60">60 min</option>
-            </select>
-          </label>
+          <div class="chart-options">
+            <label class="chart-step">Pünktlichkeit
+              <select id="punctuality-mode">
+                <option value="rolling">rollierend (60 min, 24 h)</option>
+                <option value="total">gesamt (seit Tag 1)</option>
+              </select>
+            </label>
+            <label class="chart-step">Auflösung
+              <select id="chart-step">
+                <option value="auto">automatisch</option>
+                <option value="5">5 min</option>
+                <option value="15">15 min</option>
+                <option value="30">30 min</option>
+                <option value="60">60 min</option>
+              </select>
+            </label>
+          </div>
           <div class="chart-box" id="chart-punctuality"></div>
           <div class="chart-box" id="chart-delay"></div>
           <div class="chart-box" id="chart-incidents"></div>

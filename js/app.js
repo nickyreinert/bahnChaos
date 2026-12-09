@@ -56,7 +56,7 @@ async function main() {
   $('data-source').textContent = `Fahrplan: ${timetable.source}, Stichtag ${new Date(timetable.date).toLocaleDateString('de-DE')}. Strecken: DB Netz AG, Geo-Streckennetz 2019.`;
 
   const settings = {
-    speed: 5, rate: DEFAULT_RATE, chartStep: 'auto', seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
+    speed: 5, rate: DEFAULT_RATE, chartStep: 'auto', punctualityMode: 'rolling', seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
   };
   settings.config = { ...DEFAULT_CONFIG, ...settings.config };
@@ -85,6 +85,7 @@ async function main() {
   // (siehe sample). Gültig wie frames.
   let samples = [];
   let historyKey = '';
+  let settledKey = '';
   let chartHover = false;
   let preview = null; // während des Ziehens an der Zeitleiste gezeigtes Kartenbild
   let dragFrom = null; // Simulationszeit beim Beginn des Ziehens
@@ -134,6 +135,8 @@ async function main() {
   function invalidate() {
     frames.clear();
     samples = [];
+    historyKey = ''; // gleiche Anzahl Messpunkte nach Neuaufbau heißt nicht gleiche Werte
+    settledKey = '';
   }
 
   // Messpunkt: kumulierte Ankünfte (für die Pünktlichkeit eines Zeitfensters), Ø aktuelle Verspätung der Züge
@@ -171,7 +174,7 @@ async function main() {
   function renderHistory(force = false) {
     const box = $('history');
     const marker = preview ? preview.t : sim.t;
-    const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}|${settings.chartStep}`;
+    const key = `${samples.length}|${samples.length ? samples[samples.length - 1].t : 0}|${marker}|${settings.chartStep}|${settings.punctualityMode}`;
     if (!box.open || (!force && (key === historyKey || chartHover))) return;
     historyKey = key;
     const span = samples.length ? samples[samples.length - 1].t - samples[0].t : 0;
@@ -196,20 +199,30 @@ async function main() {
       const n = s.arrivals - from.arrivals;
       return n ? (s.punctual - from.punctual) / n : NaN;
     });
-    const punctuality = pick(punctualityOver(PUNCTUALITY_WINDOW));
-    const punctualityDay = pick(punctualityOver(PUNCTUALITY_DAY));
     const last = samples[samples.length - 1];
     const now = (v, f) => (v === undefined || !Number.isFinite(v) ? '' : ` · jetzt ${f(v)}`);
-    lineChart($('chart-punctuality'), {
-      ...common,
-      title: `Pünktlichkeit an Halten${Number.isFinite(punctuality[punctuality.length - 1])
-        ? ` · jetzt ${pct(punctuality[punctuality.length - 1])} (60 min), ${pct(punctualityDay[punctualityDay.length - 1])} (24 h)` : ''}`,
-      series: [
-        { name: `letzte ${PUNCTUALITY_WINDOW} min`, color: SERIES_COLORS[0], values: punctuality },
-        { name: 'letzte 24 h', color: SERIES_COLORS[1], values: punctualityDay }
-      ],
-      yFormat: (v) => `${fmt(v * 100)} %`, yMax: 1, zeroBase: false
-    });
+    if (settings.punctualityMode === 'total') {
+      // Gesamt: alle Ankünfte seit Tag 1, 05:00, wie die Kachel „Pünktlichkeit gesamt“.
+      const total = pick(samples.map((s) => (s.arrivals ? s.punctual / s.arrivals : NaN)));
+      lineChart($('chart-punctuality'), {
+        ...common, title: `Pünktlichkeit an Halten seit Tag 1${now(total[total.length - 1], pct)}`,
+        series: [{ name: 'seit Tag 1', color: SERIES_COLORS[0], values: total }],
+        yFormat: (v) => `${fmt(v * 100)} %`, yMax: 1, zeroBase: false
+      });
+    } else {
+      const punctuality = pick(punctualityOver(PUNCTUALITY_WINDOW));
+      const punctualityDay = pick(punctualityOver(PUNCTUALITY_DAY));
+      lineChart($('chart-punctuality'), {
+        ...common,
+        title: `Pünktlichkeit an Halten${Number.isFinite(punctuality[punctuality.length - 1])
+          ? ` · jetzt ${pct(punctuality[punctuality.length - 1])} (60 min), ${pct(punctualityDay[punctualityDay.length - 1])} (24 h)` : ''}`,
+        series: [
+          { name: `letzte ${PUNCTUALITY_WINDOW} min`, color: SERIES_COLORS[0], values: punctuality },
+          { name: 'letzte 24 h', color: SERIES_COLORS[1], values: punctualityDay }
+        ],
+        yFormat: (v) => `${fmt(v * 100)} %`, yMax: 1, zeroBase: false
+      });
+    }
     lineChart($('chart-delay'), {
       ...common, title: `Ø Verspätung der Züge im Netz${now(last?.avgDelay, (v) => `${fmt(v, 1)} min`)}`,
       series: [{ name: 'Ø Verspätung', color: SERIES_COLORS[0], values: pick(samples.map((s) => s.avgDelay)) }],
@@ -231,6 +244,28 @@ async function main() {
       ],
       yFormat: (v) => fmt(v)
     });
+  }
+
+  // Einpendeln: Pünktlichkeit je Simulationstag (05:00 bis 05:00), ab Tag 2 (Tag 1 beginnt mit leerem Netz).
+  // Gemessen über 10 Tage schwankt sie ohne Trend um ein Niveau (README), daher Mittel und Spanne statt eines Festwerts.
+  // Nur Tage, die vollständig aufgezeichnet sind.
+  function showSettled() {
+    const lastIndex = samples.length - 1;
+    const key = `${samples.length}|${lastIndex < 0 ? 0 : samples[lastIndex].t}|${settings.rate}`;
+    if (key === settledKey) return;
+    settledKey = key;
+    const at = new Map(samples.map((s) => [s.t, s]));
+    const days = [];
+    for (let t = START + DAY; lastIndex >= 0 && t + DAY <= samples[lastIndex].t; t += DAY) {
+      const from = at.get(t);
+      const to = at.get(t + DAY);
+      if (from && to) days.push((to.punctual - from.punctual) / (to.arrivals - from.arrivals));
+    }
+    const ratio = settings.rate ? ` · 1 Störung je ${fmt(built.trips.length / (settings.rate * 24))} Fahrten` : '';
+    $('m-settled').textContent = days.length
+      ? `Ø ${pct(days.reduce((a, b) => a + b, 0) / days.length)}${days.length > 1
+        ? ` (${fmt(Math.min(...days) * 100, 1)}–${fmt(Math.max(...days) * 100, 1)}) · ${days.length} Tage` : ' · 1 Tag'}${ratio}`
+      : `erster Wert Tag ${Math.max(1, Math.ceil(((samples[0]?.t ?? sim.t) - START) / DAY)) + 2}, 05:00${ratio}`;
   }
 
   function record() {
@@ -294,6 +329,7 @@ async function main() {
     $('compare-manual-label').textContent = `manuelle Störungen einbeziehen (${manualLog.length})`;
     renderFeed();
     renderHistory();
+    showSettled();
   }
 
   function showMetrics(m) {
@@ -355,6 +391,12 @@ async function main() {
   // Auf Touchscreens bliebe :hover nach dem Antippen hängen und die Diagramme stünden still.
   $('history').addEventListener('pointerenter', (e) => { chartHover = e.pointerType === 'mouse'; });
   $('history').addEventListener('pointerleave', () => { chartHover = false; });
+  $('punctuality-mode').value = settings.punctualityMode;
+  $('punctuality-mode').addEventListener('change', (e) => {
+    settings.punctualityMode = e.target.value;
+    save();
+    renderHistory(true);
+  });
   $('chart-step').value = String(settings.chartStep);
   $('chart-step').addEventListener('change', (e) => {
     settings.chartStep = e.target.value;
@@ -465,9 +507,10 @@ async function main() {
     $('rate-label').textContent = fmt(settings.rate, 1);
     const perDay = settings.rate * 24;
     const km = built.network.edges.reduce((sum, e) => sum + (e.closed ? 0 : e.km), 0);
-    $('rate-ratio').textContent = perDay
-      ? `≈ ${fmt(perDay)} Störungen am Tag: eine je ${fmt(built.trips.length / perDay)} Zugfahrten und je ${fmt(km / perDay)} km Strecke. Aus Jahreszahlen der DB abgeleitet: rund ${fmt(DEFAULT_RATE)} pro Stunde (README).`
-      : 'Keine Zufallsstörungen.';
+    $('rate-day').textContent = fmt(perDay);
+    $('rate-trips').textContent = perDay ? fmt(built.trips.length / perDay) : '–';
+    $('rate-km').textContent = perDay ? fmt(km / perDay) : '–';
+    $('rate-db').textContent = `${fmt(DEFAULT_RATE)} pro Stunde`;
   }
   $('rate').value = String(settings.rate);
   showRate();
@@ -476,6 +519,7 @@ async function main() {
     sim.randomIncidentsPerHour = settings.rate;
     invalidate(); // Zurückspulen rechnet den ganzen Tag mit der neuen Rate
     showRate();
+    showSettled();
     save();
   });
   const typeSelect = $('incident-type');

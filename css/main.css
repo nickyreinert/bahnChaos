@@ -250,6 +250,10 @@ input[type="range"] { accent-color: var(--accent); }
 }
 
 .stats span { font-size: 0.58rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats.pair { grid-template-columns: repeat(2, 1fr); }
+.stats .wide { grid-column: 1 / -1; }
+.stats .wide b { white-space: normal; }
+
 .stats b { font-weight: normal; font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .feed-head {
@@ -343,6 +347,7 @@ details { margin: 0.4rem 0; font-size: 0.85rem; }
 summary { cursor: pointer; color: var(--muted); }
 .line-row { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
 .line-row select { font-size: 0.75rem; padding: 0.1rem 0.3rem; }
+.chart-options { display: flex; flex-wrap: wrap; column-gap: 1rem; }
 .chart-step { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; color: var(--muted); margin: 0.3rem 0; }
 .chart-step select { font-size: 0.75rem; padding: 0.1rem 0.3rem; }
 
