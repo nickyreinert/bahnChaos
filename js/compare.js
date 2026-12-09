@@ -2,6 +2,7 @@
 // Ein einzelner Lauf ist kein belastbarer Vergleich, daher Mittelwert, Minimum und Maximum über mehrere Seeds.
 import { applyConfig } from './infrastructure.js';
 import { Simulation, PUNCTUAL_LIMIT } from './simulation.js';
+import { recoveryStats } from './metrics.js';
 
 export const COMPARE_METRICS = {
   trains: 'Gestartete Fahrten',
@@ -9,14 +10,17 @@ export const COMPARE_METRICS = {
   avgArrivalDelay: 'Ø Verspätung bei Ankunft (min)',
   cancelled: 'Zugausfälle',
   affectedStations: `Bahnhöfe mit Ankunft ≥ ${PUNCTUAL_LIMIT} min`,
+  lostConnections: 'Anschlussverluste',
+  connectionShare: 'Anteil verpasster Anschlüsse',
+  rerouted: 'Umleitungen',
   lostPrimary: 'Primärverspätung (Summe, min)',
   lostSecondary: 'Folgeverspätung (Summe, min)',
-  secondaryShare: 'Anteil Folgeverspätung'
+  secondaryShare: 'Anteil Folgeverspätung',
+  recovery: 'Ø Erholungszeit nach Störungsende (min, Untergrenze)'
 };
 
-function runOnce(network, lines, headway, seed, rate, until) {
-  const sim = new Simulation({ network, lines, headway, seed, randomIncidentsPerHour: rate });
-  sim.run(until);
+// Kennzahlen am Ende eines Laufs. Nicht erholte Störungen gehen mit der Zeit bis Laufende ein (Untergrenze).
+export function runSummary(sim) {
   const s = sim.stats;
   const lost = s.lostPrimary + s.lostSecondary;
   return {
@@ -25,18 +29,25 @@ function runOnce(network, lines, headway, seed, rate, until) {
     avgArrivalDelay: s.arrivals ? s.arrivalDelaySum / s.arrivals : 0,
     cancelled: s.cancelled,
     affectedStations: s.affectedStations.size,
+    lostConnections: s.lostConnections,
+    connectionShare: s.connections ? s.lostConnections / s.connections : 0,
+    rerouted: s.rerouted,
     lostPrimary: s.lostPrimary,
     lostSecondary: s.lostSecondary,
-    secondaryShare: lost ? s.lostSecondary / lost : 0
+    secondaryShare: lost ? s.lostSecondary / lost : 0,
+    recovery: recoveryStats(sim).mean ?? 0
   };
 }
 
-// Simuliert Seeds 1..seeds jeweils von 05:00 bis until. onRun(k) nach jedem Lauf.
-export function runScenario(base, config, { seeds, rate, until = 24 * 60, onRun = () => {} }) {
-  const { network, lines, headway } = applyConfig(base, config);
+// Simuliert Seeds 1..seeds jeweils von 05:00 bis until. manual: manuelle Störungen [{ t, type, target }],
+// in jedem Lauf zur selben Zeit am selben Ort. onRun(k) nach jedem Lauf.
+export function runScenario(base, config, { seeds, rate, until = 24 * 60, manual = [], onRun = () => {} }) {
+  const options = applyConfig(base, config);
   const runs = [];
   for (let seed = 1; seed <= seeds; seed++) {
-    runs.push(runOnce(network, lines, headway, seed, rate, until));
+    const sim = new Simulation({ ...options, seed, randomIncidentsPerHour: rate, manual });
+    sim.run(until);
+    runs.push(runSummary(sim));
     onRun(seed);
   }
   const summary = {};

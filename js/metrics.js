@@ -54,8 +54,60 @@ export function computeMetrics(sim, status = computeStatus(sim)) {
     // Anteil der nicht stillgelegten Abschnitte, die gerade befahrbar sind.
     availability: open.length ? open.filter((i) => !sim.edgeState[i].blocked).length / open.length : 0,
     activeIncidents: sim.incidents.filter((i) => i.end > sim.t).length,
+    // vorbei, aber noch nicht erholt
+    recoveringIncidents: sim.recovering.filter((i) => i.end <= sim.t).length,
+    recovery: recoveryStats(sim).mean,
+    connections: stats.connections,
+    lostConnections: stats.lostConnections,
+    rerouted: stats.rerouted,
     lostPrimary: stats.lostPrimary,
     lostSecondary: stats.lostSecondary,
     secondaryShare: lost ? stats.lostSecondary / lost : 0
+  };
+}
+
+// Erholungszeit = Zeit vom Ende einer Störung bis zu ihrer Erholung (recoveredAt). Nur beendete
+// Störungen, die mindestens einen Zug betroffen haben. Noch nicht erholte gehen mit der bisherigen Zeit
+// seit Ende ein; der Mittelwert ist damit eine Untergrenze. mean ist null, wenn keine Störung eingeht.
+export function recoveryStats(sim) {
+  const values = [];
+  for (const inc of sim.incidents) {
+    if (inc.end > sim.t || !inc.impact.trains.size) continue;
+    values.push((inc.recoveredAt ?? sim.t) - inc.end);
+  }
+  return { mean: mean(values), count: values.length };
+}
+
+// Zustand für die Hervorhebung einer Störung: Strecken und Bahnhöfe nach der Verspätung, die die Züge
+// dort gerade aus dieser Störung tragen; nicht betroffene als 'dim'. Solange die Störung aktiv ist,
+// sind ihre eigenen Abschnitte rot. Bahnhöfe, an denen ein Zug ≥ PUNCTUAL_LIMIT aus ihr ankam, mindestens orange.
+export function computeIncidentStatus(sim, inc) {
+  const { network } = sim;
+  const edgeDelay = network.edges.map(() => 0);
+  const stationDelay = new Map(network.stations.map((s) => [s.id, 0]));
+  for (const tr of sim.active) {
+    const m = tr.causes.get(inc.id);
+    if (!m) continue;
+    if (tr.state === 'run') {
+      const e = tr.legs[tr.i].edge;
+      edgeDelay[e] = Math.max(edgeDelay[e], m);
+    } else {
+      const s = tr.nodes[tr.i].station;
+      stationDelay.set(s, Math.max(stationDelay.get(s), m));
+    }
+  }
+  const active = inc.end > sim.t;
+  const own = new Set(inc.edges.map((x) => x.edge));
+  const level = (d) => (d >= 1 ? delayLevel(d) : 'dim');
+  return {
+    edges: edgeDelay.map((d, i) => {
+      if (network.edges[i].closed) return 'closed';
+      return active && own.has(i) ? 'red' : level(d);
+    }),
+    stations: new Map([...stationDelay].map(([id, d]) => {
+      if (active && inc.station === id) return [id, 'red'];
+      const l = level(d);
+      return [id, l === 'dim' && inc.impact.stations.has(id) ? 'orange' : l];
+    }))
   };
 }

@@ -1,6 +1,6 @@
 // Erzeugt data/geometry.json aus dem DB-Datensatz "Geo-Streckennetz" (DB Netz AG, Stand 10/2019, CC BY 4.0).
 // Für jeden Abschnitt aus data/routes.json wird der schnellste Weg im realen Gleisnetz gesucht.
-// Ergebnis je Abschnitt: reale Länge, Geschwindigkeitsprofil, vereinfachte Linienführung.
+// Ergebnis je Abschnitt: reale Länge, Profil aus Geschwindigkeit und Gleisanzahl, vereinfachte Linienführung.
 //
 // Quelle: data/raw/geo-streckennetz-2019.zip (unveränderte Shapefile-Dateien des Datensatzes).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,9 @@ const raw = unzipSync(readFileSync(`${root}data/raw/geo-streckennetz-2019.zip`))
 const USAGE_PENALTY = { 'Pz-Bahn': 1, 'Pz/Gz-Bahn': 1, 'Gz-Bahn': 1.5 };
 // Obergrenze des Geschwindigkeitsbands als vmax. Fehlende Angabe: Modellannahme 100 km/h.
 const UNKNOWN_SPEED = 100;
+// Eingleisige Abschnitte mit Aufschlag auf die Fahrzeit: Wo eine zweigleisige Parallelstrecke
+// existiert, wählt der Weg diese (Modellannahme, entspricht der üblichen Betriebsführung).
+const SINGLE_TRACK_PENALTY = 1.2;
 const SNAP_MAX_KM = 0.8;
 const SIMPLIFY_KM = 0.03;
 
@@ -56,7 +59,8 @@ for (;;) {
   const p = value.properties;
   const penalty = USAGE_PENALTY[p.bahnnutzun];
   if (!penalty) continue;
-  lines.push({ ids: value.geometry.coordinates.map((c) => node(...c)), v: bandMax(p.geschwindi), nr: p.strecke_nr, penalty });
+  const tracks = p.gleisanzah === 'eingleisig' ? 1 : 2;
+  lines.push({ ids: value.geometry.coordinates.map((c) => node(...c)), v: bandMax(p.geschwindi), nr: p.strecke_nr, penalty, tracks });
 }
 
 const parent = nodes.map((_, i) => i);
@@ -88,14 +92,14 @@ for (const { ids } of lines) {
 }
 
 const adj = nodes.map(() => []); // [{ to, km, v }], nur an Repräsentanten belegt
-for (const { ids, v, nr, penalty } of lines) {
+for (const { ids, v, nr, penalty, tracks } of lines) {
   for (let k = 1; k < ids.length; k++) {
     const a = find(ids[k - 1]);
     const b = find(ids[k]);
     if (a === b) continue;
     const km = haversineKm(nodes[a], nodes[b]);
-    adj[a].push({ to: b, km, v, nr, penalty });
-    adj[b].push({ to: a, km, v, nr, penalty });
+    adj[a].push({ to: b, km, v, nr, penalty, tracks });
+    adj[b].push({ to: a, km, v, nr, penalty, tracks });
   }
 }
 
@@ -170,7 +174,7 @@ function fastestPath(fromList, toList) {
     }
     if (t > time[u]) continue;
     for (const seg of adj[u]) {
-      const nt = t + (seg.km / seg.v) * seg.penalty;
+      const nt = t + (seg.km / seg.v) * seg.penalty * (seg.tracks === 1 ? SINGLE_TRACK_PENALTY : 1);
       if (nt < time[seg.to]) {
         time[seg.to] = nt;
         prev[seg.to] = u;
@@ -227,8 +231,8 @@ for (const route of read('routes.json')) {
   const profile = [];
   for (const { seg } of path.slice(1)) {
     const last = profile[profile.length - 1];
-    if (last && last[1] === seg.v) last[0] += seg.km;
-    else profile.push([seg.km, seg.v]);
+    if (last && last[1] === seg.v && last[2] === seg.tracks) last[0] += seg.km;
+    else profile.push([seg.km, seg.v, seg.tracks]);
   }
   const km = profile.reduce((sum, [l]) => sum + l, 0);
   const geometry = simplify(path.map((x) => nodes[x.node]), SIMPLIFY_KM)
@@ -237,13 +241,14 @@ for (const route of read('routes.json')) {
     a: route.a,
     b: route.b,
     km: Number(km.toFixed(2)),
-    profile: profile.map(([l, v]) => [Number(l.toFixed(3)), v]),
+    profile: profile.map(([l, v, tracks]) => [Number(l.toFixed(3)), v, tracks]),
     geometry
   });
   const lineNumbers = [];
   for (const { seg } of path.slice(1)) if (lineNumbers[lineNumbers.length - 1] !== seg.nr) lineNumbers.push(seg.nr);
   const hours = profile.reduce((sum, [l, v]) => sum + l / v, 0);
-  console.log(`${a.name} – ${b.name}: ${km.toFixed(1)} km (Luftlinie ×${(km / haversineKm(a, b)).toFixed(2)}), Ø bei vmax ${(km / hours).toFixed(0)} km/h, max ${Math.max(...profile.map((p) => p[1]))} km/h, Strecken ${lineNumbers.join('>')}`);
+  const singleKm = profile.filter((p) => p[2] === 1).reduce((sum, [l]) => sum + l, 0);
+  console.log(`${a.name} – ${b.name}: ${km.toFixed(1)} km (Luftlinie ×${(km / haversineKm(a, b)).toFixed(2)}), Ø bei vmax ${(km / hours).toFixed(0)} km/h, max ${Math.max(...profile.map((p) => p[1]))} km/h, eingleisig ${singleKm.toFixed(1)} km, Strecken ${lineNumbers.join('>')}`);
 }
 writeFileSync(`${root}data/geometry.json`, '[\n' + result.map((r) => '  ' + JSON.stringify(r)).join(',\n') + '\n]\n');
 console.log(`${result.length} Abschnitte, ${result.reduce((s, r) => s + r.geometry.length, 0)} Stützpunkte geschrieben.`);

@@ -14,6 +14,13 @@ export const RUNNING_RESERVE = 0.07;
 
 export const DAY = 1440;
 
+// Anschlüsse: Umstieg zwischen zwei Fahrten verschiedener Linien am selben Halt, wenn die
+// planmäßige Übergangszeit zwischen MIN_TRANSFER und MAX_TRANSFER Minuten liegt. Je ankommender
+// Fahrt zählt nur die erste Abfahrt jeder Linie und Richtung. Keine Anschlüsse zurück in die
+// Herkunftsrichtung. Modellannahmen.
+export const MIN_TRANSFER = 5;
+export const MAX_TRANSFER = 30;
+
 export function parseTime(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
@@ -92,7 +99,11 @@ export function generateTrains(network, lines, day) {
           delay: 0, // Verspätung beim letzten Ereignis (Ankunft/Abfahrt)
           lostPrimary: 0,
           lostSecondary: 0,
-          vehicleFrom: null // Zugfahrt, deren Fahrzeug diese Fahrt übernimmt (Umlauf)
+          causes: new Map(), // Störungs-id → Verspätungsminuten, die auf diese Störung zurückgehen
+          vehicleFrom: null, // Zugfahrt, deren Fahrzeug diese Fahrt übernimmt (Umlauf)
+          vehicleTo: null, // Zugfahrt, die das Fahrzeug dieser Fahrt übernimmt
+          feeders: [], // [{ station, feeder }] Zubringer, auf die diese Fahrt an station wartet
+          stopAt: new Map() // Bahnhof → tatsächliche Ankunftszeit an Halten
         });
       }
     }
@@ -100,7 +111,46 @@ export function generateTrains(network, lines, day) {
     linkVehicles(byDir[1], byDir[0], line.type);
     trains.push(...byDir[0], ...byDir[1]);
   }
+  linkConnections(trains);
   return trains.sort((x, y) => x.dep[0] - y.dep[0]);
+}
+
+// Stammlinie ohne Teilstück-Suffix (L01.2 → L01).
+export function baseLine(id) {
+  return id.split('.')[0];
+}
+
+function linkConnections(trains) {
+  const arrivals = new Map(); // Bahnhof → [{ tr, t, prev }]
+  const departures = new Map(); // Bahnhof → [{ tr, t, next }]
+  const add = (map, key, item) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(item);
+  };
+  for (const tr of trains) {
+    const last = tr.nodes.length - 1;
+    tr.nodes.forEach((n, i) => {
+      if (!n.stop) return;
+      if (i > 0) add(arrivals, n.station, { tr, t: tr.arr[i], prev: tr.nodes[i - 1].station });
+      if (i < last) add(departures, n.station, { tr, t: tr.dep[i], next: tr.nodes[i + 1].station });
+    });
+  }
+  for (const [station, deps] of departures) {
+    deps.sort((x, y) => x.t - y.t);
+    for (const a of arrivals.get(station) ?? []) {
+      const line = baseLine(a.tr.line);
+      const seen = new Set();
+      let k = 0;
+      while (k < deps.length && deps[k].t < a.t + MIN_TRANSFER) k++;
+      for (; k < deps.length && deps[k].t <= a.t + MAX_TRANSFER; k++) {
+        const d = deps[k];
+        const group = `${baseLine(d.tr.line)}|${d.next}`;
+        if (baseLine(d.tr.line) === line || d.next === a.prev || seen.has(group)) continue;
+        seen.add(group);
+        d.tr.feeders.push({ station, feeder: a.tr });
+      }
+    }
+  }
 }
 
 // Umlaufbildung: Jede ankommende Fahrt übernimmt die früheste noch freie Gegenfahrt,
@@ -114,6 +164,7 @@ function linkVehicles(arriving, departing, type) {
     while (k < departing.length && departing[k].dep[0] < ready) k++;
     if (k === departing.length) break;
     departing[k].vehicleFrom = tr;
+    tr.vehicleTo = departing[k];
     k++;
   }
 }

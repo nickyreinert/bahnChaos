@@ -9,10 +9,19 @@ export const LEVEL_COLORS = {
   orange: '#e67e22',
   red: '#e74c3c',
   grey: '#5b6675',
-  closed: '#5b6675'
+  closed: '#5b6675',
+  dim: '#2a3644' // Hervorhebung einer Störung: nicht betroffen
 };
 
 const PICK_RADIUS_PX = 15;
+
+// Stützpunkte eines Abschnitts zwischen km start und end (ab a).
+function slice(edge, start, end) {
+  const points = [pointAt(edge, 0, start)];
+  edge.cum.forEach((km, i) => { if (km > start && km < end) points.push(edge.geometry[i]); });
+  points.push(pointAt(edge, 0, end));
+  return points;
+}
 
 export function createMap(element, { germany, network }) {
   const L = globalThis.L;
@@ -36,6 +45,12 @@ export function createMap(element, { germany, network }) {
     const s = network.stationById.get(id);
     return [s.lat, s.lon];
   };
+  // Eingleisige Engpässe als heller Rand unter der Strecke.
+  for (const e of network.edges) {
+    for (const s of e.singleTrack) {
+      L.polyline(slice(e, s.start, s.end), { color: '#9fb3c8', weight: 7, opacity: 0.35, interactive: false }).addTo(map);
+    }
+  }
   const edgeLines = network.edges.map((e) =>
     L.polyline(e.geometry, { color: LEVEL_COLORS.grey, weight: 3, opacity: 0.9, interactive: false }).addTo(map)
   );
@@ -77,11 +92,20 @@ export function createMap(element, { germany, network }) {
   return {
     map,
 
+    // Neues Netz nach Änderung der Infrastruktur (gleiche Abschnitte und Geometrie).
+    setNetwork(next) {
+      network = next;
+    },
+
+    popup(latlng, html) {
+      L.popup({ className: 'train-popup' }).setLatLng(latlng).setContent(html).openOn(map);
+    },
+
     // stops: Menge der Bahnhöfe mit Halt; Bahnhöfe ohne Halt werden hohl gezeichnet.
     setStatus(status, stops) {
       status.edges.forEach((level, i) => edgeLines[i].setStyle(level === 'closed'
         ? { color: LEVEL_COLORS.closed, opacity: 0.35, dashArray: '3 6', weight: 2 }
-        : { color: LEVEL_COLORS[level], opacity: 0.9, dashArray: null, weight: 3 }));
+        : { color: LEVEL_COLORS[level], opacity: 0.9, dashArray: null, weight: level === 'dim' ? 2 : 3 }));
       for (const [id, level] of status.stations) {
         stationMarkers.get(id).setStyle(stops.has(id)
           ? { fillColor: LEVEL_COLORS[level], fillOpacity: 1, color: '#0b1118' }
@@ -104,14 +128,18 @@ export function createMap(element, { germany, network }) {
       return best;
     },
 
-    drawTrains(sim) {
+    // highlight: id einer Störung; dann nur Züge mit Verspätung aus dieser Störung farbig (nach ihrem Anteil).
+    drawTrains(sim, highlight = null) {
       const size = map.getSize();
       ctx.clearRect(0, 0, size.x, size.y);
       for (const tr of sim.active) {
         const p = map.latLngToContainerPoint(trainLatLng(tr));
+        const share = highlight ? tr.causes.get(highlight) ?? 0 : null;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, tr.type === 'RE' ? 2.5 : 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = LEVEL_COLORS[delayLevel(liveDelay(tr, sim.t))];
+        ctx.arc(p.x, p.y, (tr.type === 'RE' ? 2.5 : 3.5) + (share >= 1 ? 1 : 0), 0, Math.PI * 2);
+        ctx.fillStyle = highlight
+          ? (share >= 1 ? LEVEL_COLORS[delayLevel(share)] : LEVEL_COLORS.dim)
+          : LEVEL_COLORS[delayLevel(liveDelay(tr, sim.t))];
         ctx.fill();
         ctx.lineWidth = 1;
         ctx.strokeStyle = tr.type === 'RE' ? '#0b1118' : '#ffffff';

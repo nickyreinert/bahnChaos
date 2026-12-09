@@ -12,7 +12,7 @@ const lines = read('timetable.json');
 
 const STEP = 5; // Minuten-Raster der Kandidaten
 const PASSES = 2;
-const WINDOW_END = 12 * 60; // Bewertung des Betriebs von 05:00 bis 12:00
+const WINDOW_END = 24 * 60; // Bewertung des Betriebs von 05:00 bis 24:00
 
 function cost() {
   const sim = new Simulation({ network, lines });
@@ -38,6 +38,7 @@ for (let pass = 1; pass <= PASSES; pass++) {
     }
   }
   console.log(`Durchgang ${pass}: ${best.toFixed(1)} min Folgeverspätung`);
+  if (best === 0) break;
 }
 
 writeFileSync(`${root}data/timetable.json`, '[\n' + lines.map((l) => '  ' + JSON.stringify(l)).join(',\n') + '\n]\n');

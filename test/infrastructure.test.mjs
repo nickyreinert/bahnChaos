@@ -54,8 +54,7 @@ test('Hauptachsen-Szenario legt nur Abschnitte ohne ICE-Linie still', () => {
 
 test('gleicher Seed ergibt dieselbe Störungsfolge in unterschiedlichen Netzen', () => {
   const stream = (cfg) => {
-    const { network, lines, headway } = applyConfig(base, cfg);
-    const sim = new Simulation({ network, lines, headway, seed: 3, randomIncidentsPerHour: 4 });
+    const sim = new Simulation({ ...applyConfig(base, cfg), seed: 3, randomIncidentsPerHour: 4 });
     sim.run(20 * 60);
     return sim.incidents.map((i) => `${i.type}@${i.start}:${i.edges.map((e) => e.edge).join(',')}`);
   };

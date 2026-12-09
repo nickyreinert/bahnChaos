@@ -14,6 +14,21 @@
       <h1>BAHNCHAOS</h1>
       <span class="subtitle">SIMULATION · DEUTSCHLAND · LIVE</span>
     </div>
+    <div class="transport">
+      <div class="clock" id="clock">–</div>
+      <div class="transport-buttons">
+        <button id="btn-back" type="button" title="Eine Stunde zurückspulen">−1 h</button>
+        <button id="btn-play" type="button" class="primary">Pause</button>
+        <select id="speed" title="Simulationstempo">
+          <option value="1">1 min/s</option>
+          <option value="5">5 min/s</option>
+          <option value="15">15 min/s</option>
+          <option value="60">1 h/s</option>
+          <option value="240">4 h/s</option>
+        </select>
+      </div>
+      <input id="timeline" type="range" step="0.25" title="Zeitleiste: zurück- oder vorspulen bis zur weitesten erreichten Zeit">
+    </div>
     <div class="kpis">
       <div class="kpi"><span class="kpi-label">Aktive Züge</span><span class="kpi-value" id="kpi-active">–</span></div>
       <div class="kpi"><span class="kpi-label">Verspätete Züge</span><span class="kpi-value" id="kpi-delayed">–</span></div>
@@ -23,109 +38,120 @@
   </header>
 
   <main class="layout">
-    <div id="map"></div>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-banner" id="map-banner" hidden></div>
+    </div>
 
     <aside class="panel">
-      <section>
-        <h2>Simulation</h2>
-        <div class="clock" id="clock">–</div>
-        <div class="row">
-          <button id="btn-play" type="button">Pause</button>
-          <label>Tempo
-            <select id="speed">
-              <option value="1">1 min/s</option>
-              <option value="5">5 min/s</option>
-              <option value="15">15 min/s</option>
-              <option value="60">1 h/s</option>
-              <option value="240">4 h/s</option>
-            </select>
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="incident" class="on">Störung</button>
+        <button type="button" role="tab" data-tab="network">Netz</button>
+        <button type="button" role="tab" data-tab="compare">Vergleich</button>
+        <button type="button" role="tab" data-tab="info">Info</button>
+      </nav>
+
+      <div class="tab-body" id="tab-body">
+        <section data-tab="incident">
+          <div class="row">
+            <select id="incident-type" title="Störungsart"></select>
+            <select id="incident-place" title="Ort"></select>
+          </div>
+          <div class="row">
+            <button id="btn-incident" type="button" class="primary">Auslösen</button>
+            <span class="hint" id="incident-hint"></span>
+          </div>
+          <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
+            <input id="rate" type="range" min="0" max="10" step="0.5">
           </label>
-        </div>
-        <div class="row">
-          <label>Seed <input id="seed" type="number" min="1" step="1"></label>
-          <button id="btn-restart" type="button">Neustart</button>
-        </div>
-      </section>
+          <div class="row">
+            <span class="hint grow" id="manual-count"></span>
+            <button id="btn-clear-manual" type="button">Manuelle löschen</button>
+          </div>
+          <div class="row">
+            <label>Seed <input id="seed" type="number" min="1" step="1"></label>
+            <button id="btn-restart" type="button">Neustart 05:00</button>
+          </div>
+          <p class="hint">Gleicher Seed → gleiche Zufallsstörungen. Manuelle Störungen werden mit Zeitpunkt aufgezeichnet und beim Zurückspulen, bei Netzänderungen und im Vergleich wiederholt. Neustart löscht sie.</p>
+        </section>
 
-      <section>
-        <h2>Störungen</h2>
-        <label class="block">Zufallsstörungen: <span id="rate-label"></span> pro Stunde
-          <input id="rate" type="range" min="0" max="10" step="0.5">
-        </label>
-        <div class="row wrap">
-          <select id="incident-type"></select>
-          <select id="incident-place"></select>
-          <button id="btn-incident" type="button">Auslösen</button>
+        <section data-tab="network" hidden>
+          <label class="block">Szenario
+            <select id="scenario" class="full"></select>
+          </label>
+          <p class="hint" id="infra-summary"></p>
+          <label class="block">Verbindungen: <span id="keep-label"></span>
+            <input id="keep" type="range" min="0.2" max="1" step="0.05">
+          </label>
+          <label class="block">Mindestzugfolgezeit: <span id="headway-label"></span>
+            <input id="headway" type="range" min="2" max="8" step="0.5">
+          </label>
+          <label class="block">Streckengeschwindigkeit: <span id="speedfactor-label"></span>
+            <input id="speedfactor" type="range" min="0.5" max="1" step="0.05">
+          </label>
+          <label class="block">Wartezeit für Anschlüsse: <span id="connectionwait-label"></span>
+            <input id="connectionwait" type="range" min="0" max="10" step="1">
+          </label>
+          <label class="check"><input id="reroute" type="checkbox"> Umleitung um gesperrte Abschnitte</label>
+          <label class="check"><input id="reroute-closed" type="checkbox"> Linien über stillgelegte Abschnitte umleiten statt teilen</label>
+          <button id="btn-edit" type="button" class="full">Netz auf der Karte bearbeiten</button>
+          <details>
+            <summary>Linien</summary>
+            <div class="line-list" id="line-list"></div>
+          </details>
+          <div class="row">
+            <input id="scenario-name" type="text" placeholder="Name für eigenes Szenario">
+            <button id="btn-save-scenario" type="button">Speichern</button>
+            <button id="btn-delete-scenario" type="button">Löschen</button>
+          </div>
+          <p class="hint">Änderungen bauen die Simulation neu auf und spulen bis zur aktuellen Uhrzeit vor (gleicher Seed, gleiche manuelle Störungen).</p>
+        </section>
+
+        <section data-tab="compare" hidden>
+          <label class="block">A <select id="compare-a" class="full"></select></label>
+          <label class="block">B <select id="compare-b" class="full"></select></label>
+          <div class="row">
+            <label>Läufe <input id="compare-seeds" type="number" min="1" max="30" value="10"></label>
+            <button id="btn-compare" type="button" class="primary">Vergleichen</button>
+          </div>
+          <label class="check"><input id="compare-manual" type="checkbox" checked> <span id="compare-manual-label">manuelle Störungen einbeziehen</span></label>
+          <p class="hint" id="compare-status">Gleiche Seeds, gleiche Zufallsstörungen und gleiche manuelle Störungen in beiden Szenarien. Störungsrate wie unter „Störung“.</p>
+          <table class="compare" id="compare-table"></table>
+        </section>
+
+        <section data-tab="info" hidden>
+          <ul class="legend">
+            <li><i class="sw green"></i>Normalbetrieb (&lt; 2 min)</li>
+            <li><i class="sw yellow"></i>leichte Verspätung (2–6 min)</li>
+            <li><i class="sw orange"></i>erhebliche Verspätung (6–15 min)</li>
+            <li><i class="sw red"></i>≥ 15 min oder Sperrung</li>
+            <li><i class="sw grey"></i>kein Verkehr (letzte 60 min)</li>
+            <li><i class="sw dashed"></i>stillgelegt · ○ Bahnhof ohne Halt</li>
+            <li><i class="sw single"></i>eingleisiger Engpass</li>
+            <li><i class="dot fv"></i>ICE/IC <i class="dot re"></i>RE</li>
+          </ul>
+          <p class="hint">Störung im Lagebild anklicken: Die Karte zeigt nur noch die Züge und Bahnhöfe, deren Verspätung auf diese Störung zurückgeht. Zug auf der Karte anklicken: Linie, Verspätung und Ursachen.</p>
+          <p class="hint">Vereinfachtes Modell, keine echten Betriebsdaten. Annahmen und Grenzen: <a href="https://github.com/nickyreinert/bahnChaos#readme" target="_blank" rel="noopener">README</a>.</p>
+        </section>
+      </div>
+
+      <section class="feed">
+        <h2>Lagebild</h2>
+        <div class="stats">
+          <div title="Ankünfte an Halten mit weniger als 6 min Verspätung"><span>Pünktlichkeit</span><b id="m-punctuality">–</b></div>
+          <div><span>Zugausfälle</span><b id="m-cancelled">–</b></div>
+          <div title="Verpasste Umstiege (Anteil an allen geplanten)"><span>Anschlussverluste</span><b id="m-connections">–</b></div>
+          <div title="Züge, die um einen gesperrten Abschnitt umgeleitet wurden"><span>Umleitungen</span><b id="m-rerouted">–</b></div>
+          <div title="Anteil nicht gesperrter Abschnitte (ohne stillgelegte)"><span>Netzverfügbarkeit</span><b id="m-availability">–</b></div>
+          <div title="Anteil der Verspätungsminuten, die durch andere Züge entstanden"><span>Folgeanteil</span><b id="m-share">–</b></div>
+          <div title="Verspätungsminuten aus Störungen / durch andere Züge"><span>Primär / Folge min</span><b id="m-lost">–</b></div>
+          <div title="Zeit vom Ende einer Störung, bis kein Zug mehr ≥ 2 min Verspätung aus ihr trägt. Nur Störungen mit betroffenen Zügen; nicht erholte mit bisheriger Dauer."><span>Ø Erholung</span><b id="m-recovery">–</b></div>
         </div>
-        <p class="hint" id="incident-hint">Typ und Ort wählen. Bei „auf der Karte anklicken“ eine Strecke, einen Ort oder einen Zug anklicken.</p>
-        <ul class="log" id="incident-log"></ul>
-      </section>
-
-      <section>
-        <h2>Infrastruktur</h2>
-        <label class="block">Szenario
-          <select id="scenario" class="full"></select>
-        </label>
-        <label class="block">Verbindungen: <span id="keep-label"></span>
-          <input id="keep" type="range" min="0.2" max="1" step="0.05">
-        </label>
-        <label class="block">Mindestzugfolgezeit: <span id="headway-label"></span>
-          <input id="headway" type="range" min="2" max="8" step="0.5">
-        </label>
-        <label class="block">Streckengeschwindigkeit: <span id="speedfactor-label"></span>
-          <input id="speedfactor" type="range" min="0.5" max="1" step="0.05">
-        </label>
-        <button id="btn-edit" type="button" class="full">Netz auf der Karte bearbeiten</button>
-        <p class="hint" id="infra-summary"></p>
-        <details>
-          <summary>Linien</summary>
-          <div class="line-list" id="line-list"></div>
-        </details>
-        <div class="row">
-          <input id="scenario-name" type="text" placeholder="Name für eigenes Szenario">
-          <button id="btn-save-scenario" type="button">Speichern</button>
-          <button id="btn-delete-scenario" type="button">Löschen</button>
+        <div class="feed-head">
+          <span id="feed-summary"></span>
+          <button id="btn-deselect" type="button" hidden>Auswahl aufheben</button>
         </div>
-        <p class="hint">Änderungen starten die Simulation neu und spulen bis zur aktuellen Uhrzeit vor (gleicher Seed). Manuell ausgelöste Störungen entfallen dabei. Stillgelegte Strecken teilen Linien; es gibt keine Umleitungen.</p>
-      </section>
-
-      <section>
-        <h2>Kennzahlen</h2>
-        <dl class="metrics">
-          <dt>Pünktlichkeit (an Halten, &lt; 6 min)</dt><dd id="m-punctuality">–</dd>
-          <dt>Zugausfälle</dt><dd id="m-cancelled">–</dd>
-          <dt>Netzverfügbarkeit (ohne Stilllegungen)</dt><dd id="m-availability">–</dd>
-          <dt>Aktive Störungen</dt><dd id="m-incidents">–</dd>
-          <dt>Primärverspätung (Summe)</dt><dd id="m-primary">–</dd>
-          <dt>Folgeverspätung (Summe)</dt><dd id="m-secondary">–</dd>
-          <dt>Anteil Folgeverspätung</dt><dd id="m-share">–</dd>
-        </dl>
-      </section>
-
-      <section>
-        <h2>Szenarienvergleich</h2>
-        <label class="block">A <select id="compare-a" class="full"></select></label>
-        <label class="block">B <select id="compare-b" class="full"></select></label>
-        <div class="row">
-          <label>Läufe <input id="compare-seeds" type="number" min="1" max="30" value="10"></label>
-          <button id="btn-compare" type="button">Vergleichen</button>
-        </div>
-        <p class="hint" id="compare-status">Gleiche Seeds und damit gleiche Störungsfolge in beiden Szenarien. Störungsrate wie oben eingestellt.</p>
-        <table class="compare" id="compare-table"></table>
-      </section>
-
-      <section>
-        <h2>Legende</h2>
-        <ul class="legend">
-          <li><i class="sw green"></i>Normalbetrieb (&lt; 2 min)</li>
-          <li><i class="sw yellow"></i>leichte Verspätung (2–6 min)</li>
-          <li><i class="sw orange"></i>erhebliche Verspätung (6–15 min)</li>
-          <li><i class="sw red"></i>≥ 15 min oder Sperrung</li>
-          <li><i class="sw grey"></i>kein Verkehr (letzte 60 min)</li>
-          <li><i class="sw dashed"></i>stillgelegt · ○ Bahnhof ohne Halt</li>
-          <li><i class="dot fv"></i>ICE/IC <i class="dot re"></i>RE</li>
-        </ul>
-        <p class="hint">Vereinfachtes Modell, keine echten Betriebsdaten.</p>
+        <ul class="incidents" id="incident-list"></ul>
       </section>
     </aside>
   </main>

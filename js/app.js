@@ -1,8 +1,8 @@
 // Verdrahtung: Daten laden, Simulation takten, Oberfläche aktualisieren.
-import { Simulation, DT } from './simulation.js';
-import { createIncident, INCIDENT_TYPES } from './incidents.js';
-import { computeStatus, computeMetrics } from './metrics.js';
-import { formatTime, DAY, generateTrains } from './trains.js';
+import { Simulation, DT, liveDelay } from './simulation.js';
+import { INCIDENT_TYPES } from './incidents.js';
+import { computeStatus, computeIncidentStatus, computeMetrics } from './metrics.js';
+import { formatTime, DAY, generateTrains, baseLine } from './trains.js';
 import { createMap } from './map.js';
 import { applyConfig, resolveScenario, describeConfig, DEFAULT_CONFIG } from './infrastructure.js';
 import { COMPARE_METRICS } from './compare.js';
@@ -10,9 +10,10 @@ import { edgeKey } from './network.js';
 
 const SETTINGS_KEY = 'bahnchaos.settings';
 const SCENARIOS_KEY = 'bahnchaos.scenarios';
-const STATUS_INTERVAL_MS = 500; // Farben und Kennzahlen seltener als Zugpositionen aktualisieren
+const START = 5 * 60; // Simulationsbeginn Tag 1, 05:00
+const STATUS_INTERVAL_MS = 500; // Farben, Kennzahlen und Lagebild seltener als Zugpositionen aktualisieren
 const MAX_FRAME_S = 0.25; // verhindert Zeitsprünge nach inaktivem Tab
-const LOG_LENGTH = 12;
+const RECOVERED_SHOWN = 30; // erholte Störungen im Lagebild
 const CURRENT = 'current'; // Vergleich: aktuelle Konfiguration
 const CUSTOM = 'custom'; // Szenarioauswahl: von Hand verändert
 
@@ -26,16 +27,22 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const pct = (x) => `${fmt(x * 100, 1)} %`;
 const toggle = (list, item) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
 
 async function main() {
   const [stations, routes, geometry, baseLines, germany, presets] = await Promise.all(
     ['stations', 'routes', 'geometry', 'timetable', 'germany', 'scenarios'].map((name) => loadJson(`data/${name}.json`))
   );
   const base = { stations, routes, geometry, lines: baseLines };
-  const lineName = new Map(baseLines.map((l) => [l.id, l.name]));
+  const lineById = new Map(baseLines.map((l) => [l.id, l]));
 
   const settings = {
-    speed: 5, rate: 2, seed: 1, scenario: presets[0].id, config: { ...DEFAULT_CONFIG },
+    speed: 5, rate: 2, seed: 1, scenario: presets[0].id, tab: 'incident', config: { ...DEFAULT_CONFIG },
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
   };
   settings.config = { ...DEFAULT_CONFIG, ...settings.config };
@@ -47,77 +54,149 @@ async function main() {
 
   let built = applyConfig(base, settings.config);
   const view = createMap($('map'), { germany, network: built.network });
+  // Manuell ausgelöste Störungen dieser Sitzung [{ t, type, target }]. Sie werden bei jedem Neuaufbau
+  // (Zurückspulen, Netzänderung) zur selben Zeit wieder ausgelöst und gehen in den Vergleich ein.
+  let manualLog = [];
   let stops = new Set();
   let sim;
+  let maxT = START; // weiteste erreichte Zeit (Ende der Zeitleiste)
   let running = true;
   let editMode = false;
+  let armed = false; // nächster Kartenklick löst die gewählte Störung aus
+  let selected = null; // im Lagebild gewählte Störung (id)
+  let scrubbing = false;
   let carry = 0;
   let lastFrame = performance.now();
   let lastRefresh = 0;
 
-  // Neue Simulation mit aktueller Konfiguration. Mit keepTime wird bis zur bisherigen Uhrzeit
-  // vorgespult (gleicher Seed, also gleiche Zufallsstörungen; manuelle Störungen entfallen).
-  function restart(keepTime) {
-    const until = keepTime && sim ? sim.t : 0;
+  // Simulation mit aktueller Konfiguration neu aufbauen und bis until vorspulen.
+  // Gleicher Seed und gleiche manuelle Störungen ergeben bis until denselben Ablauf.
+  function rebuild(until) {
+    const previous = selected && sim ? sim.incidents[selected - 1] : null;
     built = applyConfig(base, settings.config);
-    const { network, lines, headway } = built;
+    const { network, lines } = built;
     stops = new Set(lines.flatMap((l) => l.route.filter((c) => !c.startsWith('-'))));
-    sim = new Simulation({ network, lines, headway, seed: settings.seed, randomIncidentsPerHour: settings.rate });
+    sim = new Simulation({ ...built, seed: settings.seed, randomIncidentsPerHour: settings.rate, manual: manualLog });
     sim.run(until);
+    view.setNetwork(network);
+    const same = previous && sim.incidents[selected - 1];
+    if (!same || same.type !== previous.type || same.start !== previous.start) selected = null;
     carry = 0;
     renderInfrastructure();
     refresh();
   }
 
-  function incidentText(inc) {
-    const place = inc.train ? `${lineName.get(inc.line.split('.')[0])} (ab ${inc.train.split('-').pop()})` : inc.place;
-    const until = inc.end > inc.start ? ` bis ${formatTime(inc.end)}` : '';
-    return `${formatTime(inc.start)} ${inc.label} · ${place}${until}`;
+  function seek(to) {
+    const target = Math.max(START, Math.min(to, maxT));
+    if (target >= sim.t) sim.run(target);
+    else rebuild(target);
+    refresh();
   }
 
+  function lineLabel(lineId) {
+    const line = lineById.get(baseLine(lineId));
+    return line ? `${line.type} ${line.name}` : lineId;
+  }
+
+  function incidentTitle(inc) {
+    return `${formatTime(inc.start)} ${inc.label} · ${inc.train ? `${lineLabel(inc.line)}, ${inc.place}` : inc.place}`;
+  }
+
+  function banner(text) {
+    $('map-banner').hidden = !text;
+    $('map-banner').textContent = text ?? '';
+  }
+
+  function hint(text) {
+    $('incident-hint').textContent = text;
+  }
+
+  // --- Anzeige ---
   function refresh() {
+    const inc = selected ? sim.incidents[selected - 1] : null;
     const status = computeStatus(sim);
     const m = computeMetrics(sim, status);
-    view.setStatus(status, stops);
+    view.setStatus(inc ? computeIncidentStatus(sim, inc) : status, stops);
     $('clock').textContent = `Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}`;
+    const timeline = $('timeline');
+    timeline.min = String(START);
+    timeline.max = String(Math.max(maxT, START + DT));
+    if (!scrubbing) timeline.value = String(sim.t);
     $('kpi-active').textContent = fmt(m.activeTrains);
     $('kpi-delayed').textContent = fmt(m.delayedTrains);
     $('kpi-avg').textContent = `${fmt(m.avgDelay, 1)} min`;
     $('kpi-stations').textContent = fmt(m.affectedStations);
     $('m-punctuality').textContent = pct(m.punctuality);
     $('m-cancelled').textContent = fmt(m.cancelled);
+    $('m-connections').textContent = `${fmt(m.lostConnections)} · ${pct(m.connections ? m.lostConnections / m.connections : 0)}`;
+    $('m-rerouted').textContent = fmt(m.rerouted);
     $('m-availability').textContent = pct(m.availability);
-    $('m-incidents').textContent = fmt(m.activeIncidents);
-    $('m-primary').textContent = `${fmt(m.lostPrimary)} min`;
-    $('m-secondary').textContent = `${fmt(m.lostSecondary)} min`;
     $('m-share').textContent = pct(m.secondaryShare);
-    $('incident-log').replaceChildren(...sim.incidents.slice(-LOG_LENGTH).reverse().map((inc) => {
-      const li = document.createElement('li');
-      li.textContent = incidentText(inc);
-      if (inc.end > sim.t) li.className = 'active';
+    $('m-lost').textContent = `${fmt(m.lostPrimary)} / ${fmt(m.lostSecondary)}`;
+    $('m-recovery').textContent = m.recovery === null ? '–' : `≥ ${fmt(m.recovery)} min`;
+    $('manual-count').textContent = manualLog.length
+      ? `${manualLog.length} manuelle Störung${manualLog.length > 1 ? 'en' : ''} aufgezeichnet`
+      : 'Keine manuellen Störungen';
+    $('compare-manual-label').textContent = `manuelle Störungen einbeziehen (${manualLog.length})`;
+    renderFeed();
+  }
+
+  function renderFeed() {
+    const t = sim.t;
+    const active = sim.incidents.filter((i) => i.end > t);
+    const recovering = sim.incidents.filter((i) => i.end <= t && i.recoveredAt === null);
+    const recovered = sim.incidents.filter((i) => i.recoveredAt !== null);
+    $('feed-summary').textContent =
+      `${active.length} aktiv · ${recovering.length} wirken nach · ${recovered.length} erholt`;
+    $('btn-deselect').hidden = selected === null;
+    const items = [...active.reverse(), ...recovering.reverse(), ...recovered.slice(-RECOVERED_SHOWN).reverse()];
+    $('incident-list').replaceChildren(...items.map((inc) => {
+      const li = el('li', inc.end > t ? 'active' : inc.recoveredAt === null ? 'recovering' : 'recovered');
+      if (inc.id === selected) li.classList.add('selected');
+      const head = el('div', 'inc-head');
+      const title = el('span', '', incidentTitle(inc));
+      if (inc.manual) title.append(el('span', 'tag', 'manuell'));
+      const state = inc.end > t
+        ? (inc.end > inc.start ? `bis ${formatTime(inc.end)}` : 'jetzt')
+        : inc.recoveredAt === null ? 'wirkt nach' : `erholt +${fmt(inc.recoveredAt - inc.end)} min`;
+      head.append(title, el('span', 'inc-state', state));
+      const { impact } = inc;
+      const parts = [`${fmt(impact.trains.size)} ${impact.trains.size === 1 ? 'Zug' : 'Züge'}`, `${fmt(impact.delay)} min Verspätung`];
+      if (impact.lostConnections) parts.push(`${fmt(impact.lostConnections)} ${impact.lostConnections === 1 ? 'Anschluss' : 'Anschlüsse'} verpasst`);
+      if (impact.rerouted) parts.push(`${fmt(impact.rerouted)} umgeleitet`);
+      if (impact.stations.size) parts.push(`${fmt(impact.stations.size)} ${impact.stations.size === 1 ? 'Bahnhof' : 'Bahnhöfe'} ≥ 6 min`);
+      li.append(head, el('div', 'inc-impact', impact.trains.size || impact.delay >= 1 ? parts.join(' · ') : 'keine Auswirkung auf Züge'));
+      li.addEventListener('click', () => select(inc.id === selected ? null : inc.id));
       return li;
     }));
   }
 
+  function select(id) {
+    selected = id;
+    refresh();
+  }
+  $('btn-deselect').addEventListener('click', () => select(null));
+
   function frame(now) {
     const elapsed = Math.min((now - lastFrame) / 1000, MAX_FRAME_S);
     lastFrame = now;
-    if (running) {
+    if (running && !scrubbing) {
       carry += elapsed * settings.speed;
       while (carry >= DT) {
         sim.step();
         carry -= DT;
       }
+      maxT = Math.max(maxT, sim.t);
     }
     if (now - lastRefresh > STATUS_INTERVAL_MS) {
       refresh();
       lastRefresh = now;
     }
-    view.drawTrains(sim);
+    view.drawTrains(sim, selected);
     requestAnimationFrame(frame);
   }
 
-  // --- Simulation ---
+  // --- Zeitsteuerung ---
   $('speed').value = String(settings.speed);
   $('speed').addEventListener('change', (e) => {
     settings.speed = Number(e.target.value);
@@ -127,13 +206,30 @@ async function main() {
     running = !running;
     e.target.textContent = running ? 'Pause' : 'Weiter';
   });
-  $('seed').value = String(settings.seed);
-  $('btn-restart').addEventListener('click', () => {
-    settings.seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
-    $('seed').value = String(settings.seed);
-    save();
-    restart(false);
+  $('btn-back').addEventListener('click', () => seek(sim.t - 60));
+  const timeline = $('timeline');
+  timeline.addEventListener('pointerdown', () => { scrubbing = true; });
+  timeline.addEventListener('input', () => {
+    scrubbing = true;
+    $('clock').textContent = `→ ${formatTime(Number(timeline.value))}`;
   });
+  timeline.addEventListener('change', () => {
+    scrubbing = false;
+    seek(Number(timeline.value));
+  });
+
+  // --- Reiter ---
+  function showTab(tab, allowCollapse) {
+    const body = $('tab-body');
+    const collapse = allowCollapse && settings.tab === tab && !body.classList.contains('collapsed');
+    body.classList.toggle('collapsed', collapse);
+    settings.tab = tab;
+    for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab && !collapse);
+    for (const s of body.querySelectorAll('section')) s.hidden = s.dataset.tab !== tab;
+    save();
+  }
+  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab, true));
+  showTab(settings.tab, false);
 
   // --- Störungen ---
   const showRate = () => { $('rate-label').textContent = fmt(settings.rate, 1); };
@@ -149,39 +245,85 @@ async function main() {
   typeSelect.replaceChildren(...Object.entries(INCIDENT_TYPES).map(([key, def]) => new Option(def.label, key)));
   const placeSelect = $('incident-place');
   placeSelect.replaceChildren(
-    new Option('Ort: auf der Karte anklicken', ''),
-    new Option('Ort: zufällig', 'random'),
+    new Option('Ort auf der Karte wählen', ''),
+    new Option('Ort zufällig', 'random'),
     ...[...stations].sort((a, b) => a.name.localeCompare(b.name, 'de')).map((s) => new Option(s.name, s.id))
   );
-  const hint = (text) => { $('incident-hint').textContent = text; };
+
+  // Manuelle Störung auslösen und aufzeichnen. Auch ohne Treffer aufzeichnen: Die Wiederholung
+  // verbraucht dann dieselben Zufallszahlen und bleibt deckungsgleich.
+  function fire(type, target) {
+    manualLog.push({ t: sim.t, type, target });
+    const inc = sim.trigger(type, target);
+    if (inc) {
+      hint(`Ausgelöst: ${incidentTitle(inc)}`);
+      select(inc.id);
+    } else {
+      hint('Kein passender Zug an diesem Ort.');
+      refresh();
+    }
+    return inc;
+  }
+
+  function arm(on) {
+    armed = on;
+    if (on) setEdit(false);
+    $('map').parentElement.classList.toggle('armed', on);
+    $('btn-incident').classList.toggle('on', on);
+    const target = INCIDENT_TYPES[typeSelect.value].target;
+    const what = target === 'edge' ? 'eine Strecke oder einen Bahnhof' : target === 'area' ? 'einen Ort' : 'einen Zug';
+    banner(on ? `${INCIDENT_TYPES[typeSelect.value].label}: ${what} auf der Karte anklicken (Esc bricht ab)` : null);
+  }
+
   $('btn-incident').addEventListener('click', () => {
     const place = placeSelect.value;
     if (!place) {
-      hint('Auf der Karte eine Strecke, einen Ort oder einen Zug anklicken.');
+      arm(!armed);
       return;
     }
-    const incident = createIncident(sim, typeSelect.value, place === 'random' ? {} : { station: place });
-    hint(incident ? `Ausgelöst: ${incidentText(incident)}` : 'Kein passender Zug an diesem Ort.');
-    refresh();
+    fire(typeSelect.value, place === 'random' ? {} : { station: place });
+  });
+  typeSelect.addEventListener('change', () => { if (armed) arm(true); });
+  $('btn-clear-manual').addEventListener('click', () => {
+    manualLog = [];
+    rebuild(sim.t);
   });
 
   function placeIncident(latlng) {
     const typeKey = typeSelect.value;
     const target = INCIDENT_TYPES[typeKey].target;
-    let incident = null;
-    if (target === 'edge') {
-      const edge = view.nearestEdge(latlng);
-      if (edge !== null) incident = createIncident(sim, typeKey, { edge });
-    } else if (target === 'area') {
-      incident = createIncident(sim, typeKey, { lat: latlng.lat, lon: latlng.lng });
+    let spec = null;
+    if (target === 'area') {
+      spec = { lat: latlng.lat, lon: latlng.lng };
+    } else if (target === 'edge') {
+      const station = view.nearestStation(latlng);
+      const edge = station ? null : view.nearestEdge(latlng);
+      if (station) spec = { station };
+      else if (edge !== null) spec = { edge };
     } else {
       const train = view.nearestTrain(sim, latlng);
-      if (train) incident = createIncident(sim, typeKey, { train });
+      if (train) spec = { train: train.id };
     }
-    hint(incident
-      ? `Ausgelöst: ${incidentText(incident)}`
-      : `Kein Ziel getroffen – ${target === 'edge' ? 'näher an eine Strecke' : 'näher an einen Zug'} klicken.`);
-    refresh();
+    if (!spec) {
+      banner(`Kein Ziel getroffen – näher an ${target === 'edge' ? 'eine Strecke' : 'einen Zug'} klicken (Esc bricht ab)`);
+      return;
+    }
+    arm(false);
+    fire(typeKey, spec);
+  }
+
+  function trainPopup(tr, latlng) {
+    const delay = liveDelay(tr, sim.t);
+    const next = tr.nodes.findIndex((n, i) => i > tr.i && n.stop);
+    const causes = [...tr.causes].sort((a, b) => b[1] - a[1]).filter(([, m]) => m >= 0.5);
+    const lines = [
+      `<b>${lineLabel(tr.line)}</b>`,
+      `Fahrt ab ${formatTime(tr.dep[0])}${next > 0 ? ` · nächster Halt ${built.network.stationById.get(tr.nodes[next].station).name} (plan ${formatTime(tr.arr[next])})` : ''}`,
+      `Verspätung ${fmt(delay, 1)} min`
+    ];
+    for (const [id, m] of causes) lines.push(`· ${fmt(m, 1)} min aus ${incidentTitle(sim.incidents[id - 1])}`);
+    if (tr.rerouted) lines.push('umgeleitet');
+    view.popup(latlng, lines.join('<br>'));
   }
 
   // --- Infrastruktur ---
@@ -197,7 +339,7 @@ async function main() {
     if (id === CURRENT) return settings.config;
     const preset = presets.find((p) => p.id === id);
     if (preset) return resolveScenario(preset, base);
-    return saved.find((s) => s.id === id).config;
+    return { ...DEFAULT_CONFIG, ...saved.find((s) => s.id === id).config };
   }
   function renderScenarioLists() {
     scenarioOptions(scenarioSelect, [new Option('Benutzerdefiniert', CUSTOM)]);
@@ -215,13 +357,16 @@ async function main() {
   const sliders = {
     keepShare: { el: 'keep', label: (v) => `${fmt(v * 100)} %` },
     headway: { el: 'headway', label: (v) => `${fmt(v, 1)} min` },
-    speedFactor: { el: 'speedfactor', label: (v) => `${fmt(v * 100)} %` }
+    speedFactor: { el: 'speedfactor', label: (v) => `${fmt(v * 100)} %` },
+    connectionWait: { el: 'connectionwait', label: (v) => (v ? `bis ${fmt(v)} min` : 'keine') }
   };
+  const checks = { reroute: 'reroute', rerouteClosed: 'reroute-closed' };
   function renderInfrastructure() {
     for (const [key, s] of Object.entries(sliders)) {
       $(s.el).value = String(settings.config[key]);
       $(`${s.el}-label`).textContent = s.label(settings.config[key]);
     }
+    for (const [key, id] of Object.entries(checks)) $(id).checked = settings.config[key];
     const d = describeConfig(built.network, built.lines, base);
     const trips = generateTrains(built.network, built.lines, 0).length;
     $('infra-summary').textContent =
@@ -243,25 +388,30 @@ async function main() {
     settings.config = { ...settings.config, ...patch };
     settings.scenario = CUSTOM;
     save();
-    restart(true);
+    rebuild(sim.t);
   }
   for (const [key, s] of Object.entries(sliders)) {
     $(s.el).addEventListener('input', (e) => { $(`${s.el}-label`).textContent = s.label(Number(e.target.value)); });
     $(s.el).addEventListener('change', (e) => changeConfig({ [key]: Number(e.target.value) }));
+  }
+  for (const [key, id] of Object.entries(checks)) {
+    $(id).addEventListener('change', (e) => changeConfig({ [key]: e.target.checked }));
   }
   scenarioSelect.addEventListener('change', () => {
     if (scenarioSelect.value === CUSTOM) return;
     settings.scenario = scenarioSelect.value;
     settings.config = { ...DEFAULT_CONFIG, ...configFor(settings.scenario) };
     save();
-    restart(true);
+    rebuild(sim.t);
   });
-  $('btn-edit').addEventListener('click', (e) => {
-    editMode = !editMode;
-    e.target.classList.toggle('on', editMode);
-    e.target.textContent = editMode ? 'Bearbeiten beenden' : 'Netz auf der Karte bearbeiten';
-    hint(editMode ? 'Bearbeiten: Bahnhof anklicken = Halt an/aus, Strecke anklicken = stilllegen/reaktivieren.' : '');
-  });
+  function setEdit(on) {
+    editMode = on;
+    if (on && armed) arm(false);
+    $('btn-edit').classList.toggle('on', on);
+    $('btn-edit').textContent = on ? 'Bearbeiten beenden' : 'Netz auf der Karte bearbeiten';
+    banner(on ? 'Netz bearbeiten: Bahnhof anklicken = Halt an/aus, Strecke anklicken = stilllegen/reaktivieren (Esc beendet)' : null);
+  }
+  $('btn-edit').addEventListener('click', () => setEdit(!editMode));
   $('btn-save-scenario').addEventListener('click', () => {
     const name = $('scenario-name').value.trim();
     if (!name) return;
@@ -280,20 +430,30 @@ async function main() {
   });
 
   view.map.on('click', (e) => {
-    if (!editMode) {
+    if (armed) {
       placeIncident(e.latlng);
       return;
     }
-    const station = view.nearestStation(e.latlng);
-    if (station) {
-      changeConfig({ closedStations: toggle(settings.config.closedStations, station) });
+    if (editMode) {
+      const station = view.nearestStation(e.latlng);
+      if (station) {
+        changeConfig({ closedStations: toggle(settings.config.closedStations, station) });
+        return;
+      }
+      const edge = view.nearestEdge(e.latlng);
+      if (edge !== null) {
+        const e2 = built.network.edges[edge];
+        changeConfig({ closedEdges: toggle(settings.config.closedEdges, edgeKey(e2.a, e2.b)) });
+      }
       return;
     }
-    const edge = view.nearestEdge(e.latlng);
-    if (edge !== null) {
-      const e2 = built.network.edges[edge];
-      changeConfig({ closedEdges: toggle(settings.config.closedEdges, edgeKey(e2.a, e2.b)) });
-    }
+    const train = view.nearestTrain(sim, e.latlng);
+    if (train) trainPopup(train, e.latlng);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (armed) arm(false);
+    if (editMode) setEdit(false);
   });
 
   // --- Vergleich ---
@@ -301,6 +461,7 @@ async function main() {
     const seeds = Math.min(30, Math.max(1, Math.floor(Number($('compare-seeds').value)) || 1));
     const ids = [$('compare-a').value, $('compare-b').value];
     const names = ['compare-a', 'compare-b'].map((id) => $(id).selectedOptions[0].text);
+    const manual = $('compare-manual').checked ? manualLog : [];
     const worker = new Worker(new URL('./compare-worker.js', import.meta.url), { type: 'module' });
     $('btn-compare').disabled = true;
     $('compare-status').textContent = 'Läuft …';
@@ -312,33 +473,28 @@ async function main() {
       worker.terminate();
       $('btn-compare').disabled = false;
       $('compare-status').textContent =
-        `${seeds} Läufe je Szenario, 05:00–24:00, ${fmt(settings.rate, 1)} Zufallsstörungen/h, gleiche Störungsfolge je Seed. Mittelwert (min–max).`;
+        `${seeds} Läufe je Szenario, 05:00–24:00, ${fmt(settings.rate, 1)} Zufallsstörungen/h` +
+        `${manual.length ? `, ${manual.length} manuelle Störungen` : ''}, gleiche Störungsfolge je Seed. Mittelwert (min–max).`;
       renderComparison(names, data.results);
     };
     worker.onerror = (err) => {
       $('btn-compare').disabled = false;
       $('compare-status').textContent = `Fehler: ${err.message}`;
     };
-    worker.postMessage({ base, configs: ids.map(configFor), seeds, rate: settings.rate });
+    worker.postMessage({ base, configs: ids.map(configFor), seeds, rate: settings.rate, manual });
   });
 
   function renderComparison(names, results) {
-    const value = (key, x) => (key === 'punctuality' || key === 'secondaryShare' ? pct(x) : fmt(x, key === 'avgArrivalDelay' ? 1 : 0));
+    const percent = new Set(['punctuality', 'secondaryShare', 'connectionShare']);
+    const value = (key, x) => (percent.has(key) ? pct(x) : fmt(x, key === 'avgArrivalDelay' ? 1 : 0));
     const head = document.createElement('tr');
-    for (const text of ['', ...names]) {
-      const th = document.createElement('th');
-      th.textContent = text;
-      head.append(th);
-    }
+    for (const text of ['', ...names]) head.append(el('th', '', text));
     const rows = Object.entries(COMPARE_METRICS).map(([key, label]) => {
       const tr = document.createElement('tr');
-      const th = document.createElement('th');
-      th.textContent = label;
-      tr.append(th);
+      tr.append(el('th', '', label));
       for (const r of results) {
-        const td = document.createElement('td');
-        const s = r[key];
-        td.innerHTML = `${value(key, s.mean)}<small>${value(key, s.min)}–${value(key, s.max)}</small>`;
+        const td = el('td', '', value(key, r[key].mean));
+        td.append(el('small', '', `${value(key, r[key].min)}–${value(key, r[key].max)}`));
         tr.append(td);
       }
       return tr;
@@ -346,7 +502,22 @@ async function main() {
     $('compare-table').replaceChildren(head, ...rows);
   }
 
-  restart(false);
+  // --- Lauf ---
+  $('seed').value = String(settings.seed);
+  $('btn-restart').addEventListener('click', () => {
+    settings.seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
+    $('seed').value = String(settings.seed);
+    save();
+    manualLog = [];
+    maxT = START;
+    rebuild(START);
+  });
+
+  const topbarHeight = () => document.documentElement.style.setProperty('--topbar-height', `${document.querySelector('.topbar').offsetHeight}px`);
+  window.addEventListener('resize', topbarHeight);
+  topbarHeight();
+
+  rebuild(START);
   requestAnimationFrame(frame);
 }
 

@@ -64,7 +64,7 @@ test('Verspätung pflanzt sich als Folgeverspätung auf nachfolgenden Zug fort',
   const sim = makeSim([line('LEAD', 'RE', '06:00'), line('FOLLOW', 'ICE', '06:05')]);
   sim.run(6 * 60 + 1);
   const lead = sim.active.find((tr) => tr.line === 'LEAD');
-  createIncident(sim, 'late', { train: lead });
+  createIncident(sim, 'late', { train: lead.id });
   sim.run(12 * 60);
   const follow = finished(sim, 'FOLLOW');
   assert.ok(follow.lostSecondary > 5, `lostSecondary=${follow.lostSecondary}`);
@@ -76,7 +76,7 @@ test('Rückfahrt wartet auf verspätetes Fahrzeug der Hinfahrt (Umlauf)', () => 
   const sim = makeSim([line('X', 'RE', '06:00', { last: '08:00', offset: [0, 75] })]);
   sim.run(6 * 60 + 1);
   const out = sim.active.find((tr) => tr.line === 'X');
-  createIncident(sim, 'late', { train: out });
+  createIncident(sim, 'late', { train: out.id });
   sim.run(14 * 60);
   const back = sim.lastDone.find((tr) => tr.line === 'X' && tr !== out);
   assert.equal(back.vehicleFrom, out);

@@ -11,7 +11,15 @@
   pointer-events: none;
 }
 
-.leaflet-container { cursor: crosshair; }
+.map-wrap.armed .leaflet-container,
+.map-wrap.armed .leaflet-interactive { cursor: crosshair; }
+
+.train-popup .leaflet-popup-content-wrapper,
+.train-popup .leaflet-popup-tip {
+  background: #111a24;
+  color: #d7e0ea;
+  font-size: 0.8rem;
+}
 
 .leaflet-control-attribution {
   background: rgba(11, 17, 24, 0.8) !important;

@@ -1,6 +1,10 @@
 // Netzgraph: Bahnhöfe (Knoten) und Streckenabschnitte (Kanten).
 
 const EARTH_RADIUS_KM = 6371;
+// Zusammenhängend eingleisige Stücke ab dieser Länge sind Engpässe (Gegenzüge schließen sich aus).
+// Kürzere eingleisige Stücke in den Daten sind überwiegend Verbindungskurven an Abzweigen, die im
+// Betrieb je Richtung getrennt liegen. Modellannahme.
+export const SINGLE_TRACK_MIN_KM = 5;
 
 // Richtungsunabhängiger Schlüssel eines Abschnitts, z. B. "AH|AHAR".
 export function edgeKey(a, b) {
@@ -17,7 +21,8 @@ export function haversineKm(a, b) {
 }
 
 // stations: [{id, name, lat, lon, category}], routes: [{a, b}],
-// geometry: [{a, b, km, profile: [[km, vmax], …], geometry: [[lat, lon], …]}] (Richtung a → b)
+// geometry: [{a, b, km, profile: [[km, vmax, gleise], …], geometry: [[lat, lon], …]}] (Richtung a → b),
+// gleise fehlt → zweigleisig.
 // speedFactor skaliert alle Streckengeschwindigkeiten (Infrastruktur-Stellschraube).
 export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
   const stationById = new Map(stations.map((s) => [s.id, s]));
@@ -27,11 +32,19 @@ export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
     const g = geometryByPair.get(`${r.a}|${r.b}`);
     if (!g) throw new Error(`Keine Geometrie für Strecke ${r.a}–${r.b}`);
     let start = 0;
-    const segments = g.profile.map(([km, v]) => {
-      const seg = { start, end: start + km, v: v * speedFactor };
+    const segments = g.profile.map(([km, v, tracks = 2]) => {
+      const seg = { start, end: start + km, v: v * speedFactor, tracks };
       start += km;
       return seg;
     });
+    // Eingleisige Engpässe in km ab a.
+    const singleTrack = [];
+    for (const seg of segments) {
+      const last = singleTrack[singleTrack.length - 1];
+      if (seg.tracks !== 1) continue;
+      if (last && Math.abs(last.end - seg.start) < 1e-9) last.end = seg.end;
+      else singleTrack.push({ start: seg.start, end: seg.end });
+    }
     // Kilometrierung der Stützpunkte, skaliert auf die Profillänge.
     const raw = [0];
     for (let i = 1; i < g.geometry.length; i++) {
@@ -40,17 +53,27 @@ export function buildNetwork(stations, routes, geometry, speedFactor = 1) {
       raw.push(raw[i - 1] + haversineKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }));
     }
     const scale = raw[raw.length - 1] > 0 ? start / raw[raw.length - 1] : 0;
-    return { index, a: r.a, b: r.b, key: edgeKey(r.a, r.b), closed: false, km: start, segments, geometry: g.geometry, cum: raw.map((x) => x * scale) };
+    return {
+      index, a: r.a, b: r.b, key: edgeKey(r.a, r.b), closed: false, km: start, segments,
+      singleTrack: singleTrack.filter((x) => x.end - x.start >= SINGLE_TRACK_MIN_KM),
+      geometry: g.geometry, cum: raw.map((x) => x * scale)
+    };
   });
   const edgeByPair = new Map();
   for (const e of edges) {
     edgeByPair.set(`${e.a}|${e.b}`, { edge: e.index, dir: 0 });
     edgeByPair.set(`${e.b}|${e.a}`, { edge: e.index, dir: 1 });
   }
+  const neighbors = new Map(stations.map((s) => [s.id, []])); // Bahnhof → [{ to, edge, dir }]
+  for (const e of edges) {
+    neighbors.get(e.a).push({ to: e.b, edge: e.index, dir: 0 });
+    neighbors.get(e.b).push({ to: e.a, edge: e.index, dir: 1 });
+  }
   return {
     stations,
     stationById,
     edges,
+    neighbors,
     // Richtung 0: a → b, Richtung 1: b → a
     leg(from, to) {
       const leg = edgeByPair.get(`${from}|${to}`);

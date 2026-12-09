@@ -31,17 +31,24 @@ function edgeWithin(edge, center, radiusKm) {
   return edge.geometry.some(([lat, lon]) => haversineKm(center, { lat, lon }) <= radiusKm);
 }
 
-// target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train } für Zugereignisse,
+// target (optional): { edge } für Streckenereignisse, { lat, lon } für Unwetter, { train: id } für Zugereignisse,
 // { station } für alle Ereignistypen (Strecke: alle Abschnitte am Bahnhof, Unwetter: um den Bahnhof,
 // Zug: ein Zug am Bahnhof oder auf einem angrenzenden Abschnitt).
 // Ohne target wird zufällig gewählt. Gibt das Ereignis zurück oder null, wenn kein Ziel existiert.
 // Zufallsziele verbrauchen unabhängig vom Netzzustand gleich viele Zufallszahlen. So erzeugt derselbe
 // Seed in verschiedenen Infrastruktur-Konfigurationen dieselbe Störungsfolge.
-export function createIncident(sim, typeKey, target = {}) {
+// rng: Zufallsquelle (Zufallsstörungen und manuelle Störungen haben getrennte Quellen).
+// impact: Wirkung, die der Simulationskern der Störung zuschreibt (siehe Simulation.attribute).
+export function createIncident(sim, typeKey, target = {}, rng = sim.rng) {
   const def = INCIDENT_TYPES[typeKey];
-  const { rng, network, t } = sim;
+  const { network, t } = sim;
   const duration = def.duration ? def.duration[0] + rng() * (def.duration[1] - def.duration[0]) : 0;
-  const incident = { id: sim.incidents.length + 1, type: typeKey, label: def.label, start: t, end: t + duration, edges: [], train: null, line: null, place: '' };
+  const incident = {
+    id: sim.incidents.length + 1, type: typeKey, label: def.label, start: t, end: t + duration,
+    edges: [], train: null, line: null, place: '', station: null,
+    impact: { trains: new Set(), delay: 0, lostConnections: 0, rerouted: 0, stations: new Set() },
+    recoveredAt: null // erster Zeitpunkt nach Ende, an dem kein Zug mehr ≥ RECOVERED_BELOW min wegen ihr verspätet ist
+  };
 
   const station = target.station ? network.stationById.get(target.station) : null;
   if (def.target === 'edge' && station) {
@@ -49,6 +56,7 @@ export function createIncident(sim, typeKey, target = {}) {
       if (edge.a === station.id || edge.b === station.id) incident.edges.push({ edge: edge.index, effect: def.effect });
     }
     incident.place = station.name;
+    incident.station = station.id;
   } else if (def.target === 'edge') {
     const edge = network.edges[target.edge ?? Math.floor(rng() * network.edges.length)];
     incident.edges.push({ edge: edge.index, effect: def.effect });
@@ -68,14 +76,27 @@ export function createIncident(sim, typeKey, target = {}) {
       : tr.nodes[tr.i].station === station.id);
     const candidates = sim.active.filter((tr) => (tr.state === 'station' || tr.state === 'run') && (!station || touches(tr)));
     const u = target.train ? 0 : rng();
-    const train = target.train ?? (candidates.length ? candidates[Math.floor(u * candidates.length)] : null);
+    const train = target.train
+      ? candidates.find((tr) => tr.id === target.train)
+      : (candidates.length ? candidates[Math.floor(u * candidates.length)] : null);
     if (!train) return null;
     incident.train = train.id;
     incident.line = train.line;
-    if (typeKey === 'cancel') sim.cancelTrain(train);
-    else train.holdUntil = Math.max(train.holdUntil, incident.end);
+    incident.place = train.state === 'run'
+      ? `${network.stationById.get(network.edges[train.legs[train.i].edge].a).name} – ${network.stationById.get(network.edges[train.legs[train.i].edge].b).name}`
+      : network.stationById.get(train.nodes[train.i].station).name;
+    sim.incidents.push(incident);
+    sim.recovering.push(incident);
+    if (typeKey === 'cancel') {
+      sim.cancelTrain(train);
+    } else {
+      train.holdUntil = Math.max(train.holdUntil, incident.end);
+      train.holdBy = incident.id;
+    }
+    return incident;
   }
   sim.incidents.push(incident);
+  sim.recovering.push(incident);
   return incident;
 }
 
@@ -84,19 +105,37 @@ export function spawnRandomIncident(sim) {
 }
 
 // Setzt die Streckenzustände aus allen zum Zeitpunkt t aktiven Ereignissen zusammen.
+// *By: id der Störung mit der stärksten Wirkung (für die Zuordnung von Verspätungen),
+// blockedUntil: spätestes Ende der sperrenden Störungen.
 export function applyIncidentEffects(sim) {
   for (const es of sim.edgeState) {
     es.speedFactor = 1;
     es.headwayFactor = 1;
     es.blocked = false;
+    es.slowBy = null;
+    es.headwayBy = null;
+    es.blockedBy = null;
+    es.blockedUntil = -Infinity;
   }
   for (const incident of sim.incidents) {
     if (incident.end <= sim.t) continue;
     for (const { edge, effect } of incident.edges) {
       const es = sim.edgeState[edge];
-      es.speedFactor = Math.min(es.speedFactor, effect.speedFactor ?? 1);
-      es.headwayFactor = Math.max(es.headwayFactor, effect.headwayFactor ?? 1);
-      es.blocked = es.blocked || effect.blocked === true;
+      if ((effect.speedFactor ?? 1) < es.speedFactor) {
+        es.speedFactor = effect.speedFactor;
+        es.slowBy = incident.id;
+      }
+      if ((effect.headwayFactor ?? 1) > es.headwayFactor) {
+        es.headwayFactor = effect.headwayFactor;
+        es.headwayBy = incident.id;
+      }
+      if (effect.blocked === true) {
+        es.blocked = true;
+        if (incident.end > es.blockedUntil) {
+          es.blockedUntil = incident.end;
+          es.blockedBy = incident.id;
+        }
+      }
     }
   }
 }
