@@ -80,9 +80,19 @@ export function lineChart(container, { x, series, title, xFormat, yFormat, xTick
     svg('line', { x1: MARGIN.left, x2: width - MARGIN.right, y1: py(v), y2: py(v), class: v === yt[0] ? 'axis' : 'grid' }, root);
     svg('text', { x: MARGIN.left - 4, y: py(v) + 3, 'text-anchor': 'end', class: 'tick' }, root).textContent = yFormat(v);
   }
+  // Achsenbeschriftung: Etiketten, die das vorige berühren würden, entfallen; am Rand nach innen ausgerichtet.
+  const TICK_CHAR = 6;
+  const TICK_GAP = 8;
+  let edge = -Infinity;
   for (const v of xTicks ?? ticks(x0, x1, 4)) {
     if (v < x0 || v > x1) continue;
-    svg('text', { x: px(v), y: height - 4, 'text-anchor': 'middle', class: 'tick' }, root).textContent = xFormat(v);
+    const label = xFormat(v);
+    const half = (label.length * TICK_CHAR) / 2;
+    const anchor = px(v) - half < 0 ? 'start' : px(v) + half > width ? 'end' : 'middle';
+    const from = anchor === 'start' ? px(v) : anchor === 'end' ? px(v) - 2 * half : px(v) - half;
+    if (from < edge + TICK_GAP) continue;
+    edge = from + 2 * half;
+    svg('text', { x: px(v), y: height - 4, 'text-anchor': anchor, class: 'tick' }, root).textContent = label;
   }
   const path = (values) => values.map((v, i) => (Number.isFinite(v) ? `${px(x[i])},${py(v)}` : null))
     .filter(Boolean).map((p, i) => `${i ? 'L' : 'M'}${p}`).join('');
