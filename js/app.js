@@ -12,6 +12,11 @@ const SETTINGS_KEY = 'bahnchaos.settings';
 const INTRO_KEY = 'bahnchaos.intro'; // gesetzt, sobald der Einstieg einmal geschlossen wurde
 const RESET_WARNING_KEY = 'bahnchaos.noResetWarning'; // gesetzt: vor dem Löschen des Verlaufs nicht mehr fragen
 const SHARE_DOMAIN = 'bahnchaos.nickyreinert.de'; // Verweis im heruntergeladenen Bild
+const GIF_LIBRARY = '../assets/vendor/gifenc/gifenc.esm.js'; // erst bei der ersten Aufnahme geladen (rund 10 kB)
+const GIF_WIDTH = 480; // Breite der GIF-Aufnahme in px
+const GIF_COLORS = 32; // Farben je Bild; weniger Farben, kleinere Datei
+const GIF_FRAME_MS = 100; // Anzeigedauer je Bild; 288 Bilder (24 h in 5-min-Schritten) = rund 29 s
+const GIF_END_MS = 1500; // Pause am Ende, bevor die Schleife neu beginnt
 const SHOT_LIBRARY = 'assets/vendor/html2canvas/html2canvas.min.js'; // erst beim ersten Bild geladen (rund 200 kB)
 // Fahrplan je Linie: Fahrplandaten, Ausdünnung (Anteil der Fahrten) oder fester Takt (Minuten).
 const LINE_PLANS = [
@@ -1046,6 +1051,77 @@ async function main() {
       hint(`Bild fehlgeschlagen: ${err.message}`);
     } finally {
       button.disabled = false;
+    }
+  });
+
+  // GIF der Karte: ab der aktuellen Zeit 24 h Simulation in FRAME_STEP-Schritten, je Schritt ein Bild (Karten-Canvas
+  // zusammengesetzt, Uhrzeit darüber). Offline gerechnet, daher gleichmäßig unabhängig von der Rechnerleistung. Die
+  // Simulation läuft danach bis zum Ende der Aufnahme weiter.
+  let recording = false;
+  $('btn-gif').addEventListener('click', async (e) => {
+    if (recording) return;
+    const button = e.currentTarget;
+    recording = true;
+    button.disabled = true;
+    $('btn-play').disabled = true;
+    const wasRunning = running;
+    running = false;
+    try {
+      const { GIFEncoder, quantize, applyPalette } = await import(GIF_LIBRARY);
+      const mapBox = $('map');
+      const rect = mapBox.getBoundingClientRect();
+      const scale = GIF_WIDTH / rect.width;
+      const out = document.createElement('canvas');
+      out.width = GIF_WIDTH;
+      out.height = Math.round(rect.height * scale);
+      const ctx = out.getContext('2d', { willReadFrequently: true });
+      const style = getComputedStyle(document.documentElement);
+      const encoder = GIFEncoder();
+      const frames = DAY / FRAME_STEP;
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      for (let i = 0; i < frames; i++) {
+        banner(`GIF wird aufgenommen … ${fmt((i / frames) * 100)} %`);
+        advance((Math.floor(sim.t / FRAME_STEP) + 1) * FRAME_STEP);
+        const inc = selected ? sim.incidents[selected - 1] : null;
+        view.setStatus(inc ? computeIncidentStatus(sim, inc) : computeStatus(sim), stops);
+        await nextFrame(); // Leaflet zeichnet die Canvas-Ebenen im nächsten Bild
+        ctx.fillStyle = getComputedStyle(mapBox).backgroundColor;
+        ctx.fillRect(0, 0, out.width, out.height);
+        for (const layer of mapBox.querySelectorAll('canvas')) {
+          const r = layer.getBoundingClientRect();
+          ctx.drawImage(layer, (r.left - rect.left) * scale, (r.top - rect.top) * scale, r.width * scale, r.height * scale);
+        }
+        ctx.textBaseline = 'top';
+        ctx.font = `bold ${Math.round(22 * scale * 1.5)}px system-ui, sans-serif`;
+        ctx.fillStyle = style.getPropertyValue('--text').trim();
+        ctx.fillText(`Tag ${Math.floor(sim.t / DAY) + 1} · ${formatTime(sim.t)}`, 10, 8);
+        ctx.textBaseline = 'bottom';
+        ctx.font = `${Math.round(11 * scale * 1.5)}px system-ui, sans-serif`;
+        ctx.fillStyle = style.getPropertyValue('--muted').trim();
+        ctx.fillText(`${SHARE_DOMAIN} · ${fmt(settings.rate, 1)} Störungen/h`, 10, out.height - 8);
+        const { data } = ctx.getImageData(0, 0, out.width, out.height);
+        const palette = quantize(data, GIF_COLORS, { format: 'rgb444' });
+        encoder.writeFrame(applyPalette(data, palette, 'rgb444'), out.width, out.height, {
+          palette, delay: i === frames - 1 ? GIF_END_MS : GIF_FRAME_MS, repeat: 0
+        });
+      }
+      encoder.finish();
+      const blob = new Blob([encoder.bytes()], { type: 'image/gif' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `bahnchaos-karte-seed${settings.seed}.gif`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      hint(`GIF gespeichert (${fmt(blob.size / 1e6, 1)} MB).`);
+    } catch (err) {
+      hint(`GIF fehlgeschlagen: ${err.message}`);
+    } finally {
+      banner(null);
+      recording = false;
+      button.disabled = false;
+      $('btn-play').disabled = false;
+      running = wasRunning;
+      refresh();
     }
   });
 
