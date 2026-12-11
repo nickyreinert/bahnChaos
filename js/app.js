@@ -249,7 +249,9 @@ async function main() {
     // Aufzeichnung beginnt neu, wenn Rate, Seed, Netz oder manuelle Störungen geändert werden.
     $('history-since').textContent = samples.length ? `seit Tag ${Math.floor(samples[0].t / DAY) + 1}, ${formatTime(samples[0].t)}` : '';
     const resolution = settings.chartStep === 'auto' ? autoChartStep(span) : Number(settings.chartStep);
-    $('chart-step').options[0].text = `automatisch (${autoChartStep(span)} min)`;
+    // Nur bei Änderung schreiben: jede DOM-Änderung am Select lässt den nativen Picker (Android) neu aufgehen.
+    const autoLabel = `automatisch (${autoChartStep(span)} min)`;
+    if ($('chart-step').options[0].text !== autoLabel) $('chart-step').options[0].text = autoLabel;
     // Gezeichnete Messpunkte: jeder resolution-te Zeitpunkt und der letzte. Werte über Zeitfenster werden vorher
     // aus allen Messpunkten berechnet.
     const keep = samples.flatMap((s, i) => ((s.t - samples[0].t) % resolution === 0 || i === samples.length - 1 ? [i] : []));
